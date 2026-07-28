@@ -19,4 +19,4 @@ COPY packages/game-lol/src packages/game-lol/src
 COPY packages/server/src packages/server/src
 
 EXPOSE 3001
-CMD ["bun", "packages/server/src/index.ts"]
+CMD ["sh", "-c", "bun packages/db/src/migrate.ts && bun packages/server/src/index.ts"]
