@@ -1,0 +1,23 @@
+{
+  "name": "@draftgg/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "scripts": {
+    "dev": "bun --env-file ../../.env --watch src/index.ts",
+    "build": "bun build src/index.ts --outdir dist --target bun",
+    "start": "bun --env-file ../../.env dist/index.js"
+  },
+  "dependencies": {
+    "@draftgg/core": "workspace:*",
+    "@draftgg/db": "workspace:*",
+    "@draftgg/game-lol": "workspace:*",
+    "drizzle-orm": "^0.45.2",
+    "hono": "^4.7.10",
+    "zod": "^3.24.4"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  }
+}
