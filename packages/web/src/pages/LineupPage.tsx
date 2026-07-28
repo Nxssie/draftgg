@@ -84,12 +84,12 @@ function PlayerCard({ player, onPick }: { player: Player; onPick: () => void }) 
   return (
     <button
       onClick={onPick}
-      className="group shrink-0 snap-start w-[168px] rounded-2xl border p-4 flex flex-col items-center gap-2.5 text-center transition-all hover:-translate-y-0.5"
+      className="group shrink-0 snap-start w-[168px] min-h-[210px] rounded-2xl border p-5 flex flex-col items-center justify-between gap-3 text-center transition-all hover:-translate-y-1"
       style={{ background: "rgba(255,255,255,0.025)", borderColor: "rgba(255,255,255,0.06)" }}
       onMouseEnter={(e) => (e.currentTarget.style.borderColor = "rgba(213,185,204,0.35)")}
       onMouseLeave={(e) => (e.currentTarget.style.borderColor = "rgba(255,255,255,0.06)")}
     >
-      <PlayerAvatar player={player} size={56} />
+      <PlayerAvatar player={player} size={64} />
       <div className="min-w-0 w-full">
         <p className="text-[13px] font-medium truncate" style={{ color: "#d2d5d8" }}>
           {player.handle}
@@ -504,7 +504,7 @@ export function LineupPage() {
                   </div>
 
                   <div
-                    className="flex gap-3 overflow-x-auto pb-2 snap-x snap-mandatory"
+                    className="flex gap-4 overflow-x-auto pt-2 pb-3 px-1 snap-x snap-mandatory"
                     style={{ scrollbarWidth: "thin" }}
                   >
                     {available.length > 0 ? (
