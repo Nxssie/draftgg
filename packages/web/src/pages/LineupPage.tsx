@@ -11,6 +11,9 @@ type Player = {
   teamRegion: string | null;
   imageUrl: string | null;
   price: number | null;
+  previousPrice: number | null;
+  avgPoints: number | null;
+  gamesPlayed: number | null;
 };
 
 type SlotShape = { slotId: string; position: string; label: string };
@@ -69,6 +72,50 @@ function PlayerAvatar({ player, size = 32 }: { player: { handle: string; imageUr
         </span>
       )}
     </div>
+  );
+}
+
+function PlayerCard({ player, onPick }: { player: Player; onPick: () => void }) {
+  const trend =
+    player.price !== null && player.previousPrice !== null
+      ? player.price - player.previousPrice
+      : 0;
+
+  return (
+    <button
+      onClick={onPick}
+      className="group shrink-0 snap-start w-[148px] rounded-2xl border p-4 flex flex-col items-center gap-2.5 text-center transition-all hover:-translate-y-0.5"
+      style={{ background: "rgba(255,255,255,0.025)", borderColor: "rgba(255,255,255,0.06)" }}
+      onMouseEnter={(e) => (e.currentTarget.style.borderColor = "rgba(213,185,204,0.35)")}
+      onMouseLeave={(e) => (e.currentTarget.style.borderColor = "rgba(255,255,255,0.06)")}
+    >
+      <PlayerAvatar player={player} size={56} />
+      <div className="min-w-0 w-full">
+        <p className="text-[13px] font-medium truncate" style={{ color: "#d2d5d8" }}>
+          {player.handle}
+        </p>
+        <p className="text-[11px] truncate" style={{ color: "rgba(190,197,204,0.35)" }}>
+          {player.teamAcronym ?? player.teamName ?? "—"}
+        </p>
+      </div>
+      <div
+        className="w-full flex items-center justify-center gap-1.5 rounded-lg py-1.5 font-mono text-[13px] border"
+        style={{ background: "rgba(191,208,202,0.05)", borderColor: "rgba(191,208,202,0.12)", color: "rgba(191,208,202,0.75)" }}
+      >
+        {player.price ?? "—"}c
+        {trend !== 0 && (
+          <span className="text-[10px]" style={{ color: trend > 0 ? "#bfd0ca" : "#d5b9cc" }}>
+            {trend > 0 ? "▲" : "▼"}
+          </span>
+        )}
+      </div>
+      <div className="w-full flex justify-between text-[10px]" style={{ color: "rgba(190,197,204,0.3)" }}>
+        <span>
+          {player.avgPoints !== null ? `${Number(player.avgPoints).toFixed(1)} avg pts` : "no stats"}
+        </span>
+        <span>{player.gamesPlayed !== null ? `${player.gamesPlayed} gw` : ""}</span>
+      </div>
+    </button>
   );
 }
 
@@ -456,28 +503,17 @@ export function LineupPage() {
                     )}
                   </div>
 
-                  <div className="flex flex-wrap gap-2">
+                  <div
+                    className="flex gap-3 overflow-x-auto pb-2 snap-x snap-mandatory"
+                    style={{ scrollbarWidth: "thin" }}
+                  >
                     {available.length > 0 ? (
                       available.map((player) => (
-                        <button
+                        <PlayerCard
                           key={player.id}
-                          onClick={() => assignPlayer(shape.slotId, player.id)}
-                          className="group flex items-center gap-2.5 pl-2 pr-3.5 py-2 rounded-xl border text-[12px] transition-all hover:-translate-y-px"
-                          style={{ background: "rgba(255,255,255,0.025)", borderColor: "rgba(255,255,255,0.06)" }}
-                          onMouseEnter={(e) => (e.currentTarget.style.borderColor = "rgba(213,185,204,0.35)")}
-                          onMouseLeave={(e) => (e.currentTarget.style.borderColor = "rgba(255,255,255,0.06)")}
-                        >
-                          <PlayerAvatar player={player} size={26} />
-                          <span style={{ color: "#bec5cc" }}>{player.handle}</span>
-                          {player.teamAcronym && (
-                            <span style={{ color: "rgba(190,197,204,0.3)" }}>{player.teamAcronym}</span>
-                          )}
-                          {player.price !== null && (
-                            <span className="font-mono" style={{ color: "rgba(191,208,202,0.6)" }}>
-                              {player.price}c
-                            </span>
-                          )}
-                        </button>
+                          player={player}
+                          onPick={() => assignPlayer(shape.slotId, player.id)}
+                        />
                       ))
                     ) : (
                       <span className="text-[12px]" style={{ color: "rgba(190,197,204,0.22)" }}>
