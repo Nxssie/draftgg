@@ -1,0 +1,28 @@
+{
+  "name": "@draftgg/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "scripts": {
+    "dev": "bun --env-file ../../.env --watch src/index.ts",
+    "build": "bun build src/index.ts --outdir dist --target bun",
+    "start": "bun --env-file ../../.env dist/index.js"
+  },
+  "dependencies": {
+    "@bull-board/api": "^6.0.0",
+    "@bull-board/hono": "^6.0.0",
+    "@draftgg/core": "workspace:*",
+    "@draftgg/db": "workspace:*",
+    "@draftgg/game-lol": "workspace:*",
+    "bullmq": "^5.34.6",
+    "drizzle-orm": "^0.45.2",
+    "hono": "^4.12.27",
+    "ioredis": "^5.6.1",
+    "nanoid": "^5.1.16",
+    "zod": "^3.24.4"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  }
+}
