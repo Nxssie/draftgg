@@ -123,15 +123,18 @@ await queue.addRepeating(
   15 * 60 * 1000,
 );
 
-// Kick off an initial schedule.sync and roster.sync on startup
+// Kick off an initial schedule.sync and roster.sync on startup.
+// Unique id per boot — a fixed id gets deduplicated against old failed
+// jobs lingering in Redis, silently skipping the initial sync.
+const bootId = Date.now();
 await queue.add("schedule-sync", {
   type: "schedule.sync",
-  id: "schedule-sync-boot",
+  id: `schedule-sync-boot-${bootId}`,
   payload: {},
 });
 await queue.add("roster-sync", {
   type: "roster.sync",
-  id: "roster-sync-boot",
+  id: `roster-sync-boot-${bootId}`,
   payload: {},
 });
 
