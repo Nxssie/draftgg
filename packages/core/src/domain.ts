@@ -1,0 +1,340 @@
+import { z } from "zod";
+
+// ── IDs ──────────────────────────────────────────────────
+export type GameId = string;
+export type LeagueId = string;
+export type SplitId = string;
+export type MatchdayId = string;
+export type TeamId = string;
+export type PlayerId = string;
+export type MatchId = string;
+export type UserId = string;
+export type FantasyLeagueId = string;
+export type LineupId = string;
+export type ScoringRuleSetId = string;
+
+// ── Enums ────────────────────────────────────────────────
+export type MatchStatus =
+  | "upcoming"
+  | "live"
+  | "in_progress"
+  | "final"
+  | "postponed"
+  | "cancelled";
+
+export type MatchdayStatus =
+  | "draft"
+  | "open"
+  | "locked"
+  | "live"
+  | "settling"
+  | "finalized";
+
+export type GameweekPhase =
+  | "draft"
+  | "open"
+  | "locked"
+  | "live"
+  | "settling"
+  | "finalized";
+
+export type LineupStatus = "draft" | "locked" | "scored";
+
+export type LeagueType = "global" | "private";
+
+export type EntityType =
+  | "game"
+  | "league"
+  | "split"
+  | "matchday"
+  | "team"
+  | "player"
+  | "match";
+
+export type ExternalSource =
+  | "leaguepedia"
+  | "lolesports"
+  | "grid"
+  | "oracle_elixir"
+  | "manual";
+
+export type Confidence = "exact" | "fuzzy" | "manual";
+
+// ── Catalog Entities ─────────────────────────────────────
+export interface Game {
+  id: GameId;
+  slug: string;
+  name: string;
+  pluginPackage: string;
+  createdAt: number;
+}
+
+export interface League {
+  id: LeagueId;
+  gameId: GameId;
+  slug: string;
+  name: string;
+  region: string;
+  tier: number;
+  createdAt: number;
+}
+
+export interface Split {
+  id: SplitId;
+  leagueId: LeagueId;
+  slug: string;
+  name: string;
+  year: number;
+  season: "spring" | "summer" | "winter";
+  createdAt: number;
+}
+
+export interface Matchday {
+  id: MatchdayId;
+  splitId: SplitId;
+  gameweekNumber: number;
+  lockAt: number;
+  status: MatchdayStatus;
+  startsAt: number | null;
+  endsAt: number | null;
+  createdAt: number;
+}
+
+export interface Team {
+  id: TeamId;
+  gameId: GameId;
+  slug: string;
+  name: string;
+  acronym: string;
+  region: string;
+  imageUrls: Record<string, string>;
+  createdAt: number;
+}
+
+export interface Player {
+  id: PlayerId;
+  gameId: GameId;
+  handle: string;
+  firstName: string | null;
+  lastName: string | null;
+  position: string;
+  currentTeamId: TeamId | null;
+  imageUrl: string | null;
+  createdAt: number;
+}
+
+export interface Match {
+  id: MatchId;
+  matchdayId: MatchdayId;
+  leagueId: LeagueId;
+  bestOf: number;
+  status: MatchStatus;
+  team1Id: TeamId;
+  team2Id: TeamId;
+  winnerId: TeamId | null;
+  startedAt: number | null;
+  endedAt: number | null;
+  payloadHash: string | null;
+  createdAt: number;
+}
+
+// ── Stats ────────────────────────────────────────────────
+export interface PlayerMatchStats {
+  matchId: MatchId;
+  playerId: PlayerId;
+  stats: Record<string, unknown>;
+  revision: number;
+  sourceProvider: ExternalSource;
+  createdAt: number;
+}
+
+// ── Scoring ──────────────────────────────────────────────
+export const ScoringRuleSchema = z.object({
+  stat: z.string(),
+  pointsPerUnit: z.number(),
+  cap: z.number().optional(),
+});
+export type ScoringRule = z.infer<typeof ScoringRuleSchema>;
+
+export const CaptainMultiplierSchema = z.object({
+  role: z.literal("captain"),
+  multiplier: z.number(),
+});
+export type CaptainMultiplier = z.infer<typeof CaptainMultiplierSchema>;
+
+export interface ScoringRuleSet {
+  id: ScoringRuleSetId;
+  gameId: GameId;
+  scope: "global" | "competition";
+  competitionId: string | null;
+  version: number;
+  rules: ScoringRule[];
+  captainMultiplier: number;
+  createdAt: number;
+}
+
+export interface PlayerGameweekScore {
+  playerId: PlayerId;
+  matchdayId: MatchdayId;
+  points: number;
+  breakdown: Record<string, number>;
+  ruleSetVersion: number;
+  revision: number;
+  computedAt: number;
+}
+
+export interface PlayerPrice {
+  playerId: PlayerId;
+  matchdayId: MatchdayId;
+  price: number;
+  previousPrice: number | null;
+  computedAt: number;
+}
+
+export interface ScoreAuditLog {
+  id: string;
+  playerId: PlayerId;
+  matchdayId: MatchdayId;
+  oldPoints: number | null;
+  newPoints: number;
+  reason: string;
+  ruleSetVersion: number;
+  createdAt: number;
+}
+
+// ── Identity ─────────────────────────────────────────────
+export interface User {
+  id: UserId;
+  discordId: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string | null;
+  role: "user" | "admin";
+  tokenVersion: number;
+  createdAt: number;
+}
+
+// ── Fantasy / Competitions ───────────────────────────────
+export interface FantasyLeague {
+  id: FantasyLeagueId;
+  name: string;
+  type: LeagueType;
+  gameId: GameId;
+  joinCode: string | null;
+  scoringRuleSetId: ScoringRuleSetId | null;
+  createdBy: UserId;
+  createdAt: number;
+}
+
+export interface LeagueMembership {
+  leagueId: FantasyLeagueId;
+  userId: UserId;
+  role: "owner" | "member";
+  joinedAt: number;
+}
+
+export interface Lineup {
+  id: LineupId;
+  userId: UserId;
+  leagueId: FantasyLeagueId;
+  matchdayId: MatchdayId;
+  status: LineupStatus;
+  totalSpend: number;
+  lockedAt: number | null;
+  createdAt: number;
+}
+
+export interface LineupSlot {
+  lineupId: LineupId;
+  slotId: string;
+  playerId: PlayerId;
+  priceAtLock: number;
+  isCaptain: boolean;
+}
+
+export interface LineupGameweekScore {
+  lineupId: LineupId;
+  matchdayId: MatchdayId;
+  totalPoints: number;
+  computedAt: number;
+}
+
+export interface LeaderboardEntry {
+  leagueId: FantasyLeagueId;
+  userId: UserId;
+  // Empty string '' = cumulative/overall; a matchday id = per-gameweek.
+  matchdayId: MatchdayId | "";
+  totalPoints: number;
+  rank: number;
+  updatedAt: number;
+}
+
+// ── External IDs ─────────────────────────────────────────
+export interface ExternalId {
+  entityType: EntityType;
+  internalId: string;
+  source: ExternalSource;
+  externalId: string;
+  confidence: Confidence;
+  metadata: Record<string, unknown>;
+  createdAt: number;
+}
+
+// ── Roster Shape ─────────────────────────────────────────
+export interface RosterSlot {
+  slotId: string;
+  position: string;
+  label: string;
+}
+
+export interface RosterShape {
+  gameId: GameId;
+  slots: RosterSlot[];
+  budget: number;
+  captainSlotRequired: boolean;
+  maxPlayersPerTeam: number;
+}
+
+// ── Game Plugin ──────────────────────────────────────────
+export interface RosterEntry {
+  team: string;
+  player: string;
+  role: string;
+  imageUrl?: string | null;
+}
+
+export interface StatsProvider {
+  readonly providerId: string;
+  readonly capabilities: StatsCapability[];
+  fetchSchedule(splitId: string): Promise<unknown>;
+  fetchRosters(leagueId: string): Promise<RosterEntry[]>;
+  fetchLiveStats(matchId: string): Promise<Record<string, unknown>>;
+  fetchFinalStats(matchId: string): Promise<Record<string, unknown>>;
+}
+
+export type StatsCapability =
+  | "schedule"
+  | "rosters"
+  | "liveStats"
+  | "finalStats"
+  | "historical";
+
+export interface ProviderCapabilities {
+  schedule: string;
+  rosters: string;
+  liveStats: string;
+  finalStats: string;
+  historical: string;
+}
+
+export interface GamePlugin {
+  readonly gameId: GameId;
+  readonly slug: string;
+  readonly name: string;
+  readonly rosterShape: RosterShape;
+  readonly ruleSet: Omit<ScoringRuleSet, "id" | "createdAt">;
+  readonly statsSchema: z.ZodType;
+  providers: StatsProvider[];
+  score(stats: Record<string, unknown>, ctx?: { isCaptain: boolean }): number;
+  validateStats(data: unknown): Record<string, unknown>;
+}
