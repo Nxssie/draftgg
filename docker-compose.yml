@@ -1,0 +1,133 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: draftgg
+      POSTGRES_PASSWORD: draftgg
+      POSTGRES_DB: draftgg
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    # Internal only — use docker-compose.override.yml to expose ports in dev
+    expose:
+      - "5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U draftgg"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    # Internal only — use docker-compose.override.yml to expose ports in dev
+    expose:
+      - "6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  server:
+    build:
+      context: .
+      dockerfile: packages/server/Dockerfile
+    expose:
+      - "3001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      - NODE_ENV=production
+      - DATABASE_URL=postgresql://draftgg:draftgg@postgres:5432/draftgg
+      - REDIS_URL=redis://redis:6379
+      - PORT=3001
+      - JWT_SECRET=${JWT_SECRET}
+      - DISCORD_CLIENT_ID=${DISCORD_CLIENT_ID}
+      - DISCORD_CLIENT_SECRET=${DISCORD_CLIENT_SECRET}
+      - DISCORD_REDIRECT_URI=${DISCORD_REDIRECT_URI}
+      - FRONTEND_URL=${FRONTEND_URL}
+      - ADMIN_DISCORD_IDS=${ADMIN_DISCORD_IDS:-}
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: "1"
+    healthcheck:
+      test: ["CMD", "bun", "-e", "fetch('http://localhost:3001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  worker:
+    build:
+      context: .
+      dockerfile: packages/worker/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      - NODE_ENV=production
+      - DATABASE_URL=postgresql://draftgg:draftgg@postgres:5432/draftgg
+      - REDIS_URL=redis://redis:6379
+      - PROVIDER_LOL_STATS=${PROVIDER_LOL_STATS:-lolesports}
+      - PROVIDER_LOL_SCHEDULE=${PROVIDER_LOL_SCHEDULE:-leaguepedia}
+      - PROVIDER_LOL_ROSTERS=${PROVIDER_LOL_ROSTERS:-leaguepedia}
+      - FF_GRID_PROVIDER=${FF_GRID_PROVIDER:-false}
+      - FF_LIVE_POLLING=${FF_LIVE_POLLING:-true}
+      - LEAGUEPEDIA_BOT_USERNAME=${LEAGUEPEDIA_BOT_USERNAME:-}
+      - LEAGUEPEDIA_BOT_PASSWORD=${LEAGUEPEDIA_BOT_PASSWORD:-}
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: "1"
+    healthcheck:
+      test: ["CMD", "bun", "-e", "fetch('http://localhost:3002/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  web:
+    build:
+      context: .
+      dockerfile: packages/web/Dockerfile
+    expose:
+      - "80"
+    depends_on:
+      server:
+        condition: service_healthy
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: "0.5"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:80/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  pg_data:
+  redis_data:

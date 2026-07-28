@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install
+
+      - name: Typecheck
+        run: bun --filter './packages/*' exec tsc --noEmit
+
+      - name: Test core
+        run: bun --filter @draftgg/core test
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build server image
+        run: docker build -t draftgg-server -f packages/server/Dockerfile .
+
+      - name: Build worker image
+        run: docker build -t draftgg-worker -f packages/worker/Dockerfile .
+
+      - name: Build web image
+        run: docker build -t draftgg-web -f packages/web/Dockerfile .

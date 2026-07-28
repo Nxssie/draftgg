@@ -1,0 +1,12 @@
+# Dev overrides — publishes DB and Redis ports to the host for local tooling.
+# This file is loaded automatically by `docker compose up`; it is NOT deployed to production.
+services:
+  postgres:
+    ports:
+      - "5432:5432"
+  redis:
+    ports:
+      - "6379:6379"
+  web:
+    ports:
+      - "8080:80"

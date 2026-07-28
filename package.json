@@ -1,0 +1,18 @@
+{
+  "name": "draftgg",
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "bun --filter './packages/*' dev",
+    "dev:server": "bun --filter @draftgg/server dev",
+    "dev:worker": "bun --filter @draftgg/worker dev",
+    "dev:web": "bun --filter @draftgg/web dev",
+    "build": "bun --filter './packages/*' build",
+    "test": "bun test",
+    "db:generate": "bun --filter @draftgg/db db:generate",
+    "db:push": "bun --filter @draftgg/db db:push",
+    "db:migrate": "bun --filter @draftgg/db db:migrate"
+  }
+}

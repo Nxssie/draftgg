@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+**/node_modules/
+.bun/
+
+# Build output
+dist/
+**/dist/
+*.tsbuildinfo
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Data
+data/
+*.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# VCS
+.git/
+.github/
+
+# Docs
+*.md
