@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { db, schema } from "@draftgg/db";
 import { eq, and, desc, inArray } from "drizzle-orm";
 import { getUser } from "./auth";
-import { registry } from "@draftgg/core";
+import { registry, defaultPricingPolicy } from "@draftgg/core";
 
 export const lineupRoutes = new Hono();
 
@@ -97,10 +97,38 @@ lineupRoutes.post("/api/lineups", async (c) => {
     );
   }
 
+  // Price slots server-side — never trust client-sent prices.
+  // Players without a computed price for this matchday cost the base price.
+  const slotPlayerIds = slots
+    .map((s: { playerId: string | null }) => s.playerId)
+    .filter(Boolean) as string[];
+  const priceRows =
+    slotPlayerIds.length > 0
+      ? await db
+          .select({
+            playerId: schema.playerPrices.playerId,
+            price: schema.playerPrices.price,
+          })
+          .from(schema.playerPrices)
+          .where(
+            and(
+              inArray(schema.playerPrices.playerId, slotPlayerIds),
+              eq(schema.playerPrices.matchdayId, matchdayId),
+            ),
+          )
+      : [];
+  const priceByPlayer = new Map(priceRows.map((r) => [r.playerId, r.price]));
+  const pricedSlots = slots.map((s: { playerId: string | null }) => ({
+    ...s,
+    priceAtLock: s.playerId
+      ? (priceByPlayer.get(s.playerId) ?? defaultPricingPolicy.basePrice)
+      : 0,
+  }));
+
   // Validate budget
   let totalSpend = 0;
-  for (const slot of slots) {
-    totalSpend += slot.priceAtLock ?? 0;
+  for (const slot of pricedSlots) {
+    totalSpend += slot.priceAtLock;
   }
   if (totalSpend > shape.budget) {
     return c.json(
@@ -168,12 +196,12 @@ lineupRoutes.post("/api/lineups", async (c) => {
   }
 
   // Insert slots
-  for (const slot of slots) {
+  for (const slot of pricedSlots) {
     await db.insert(schema.lineupSlots).values({
       lineupId,
       slotId: slot.slotId,
       playerId: slot.playerId,
-      priceAtLock: slot.priceAtLock ?? 0,
+      priceAtLock: slot.priceAtLock,
       isCaptain: slot.isCaptain ?? false,
     });
   }

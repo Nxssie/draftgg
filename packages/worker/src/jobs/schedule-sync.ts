@@ -1,5 +1,5 @@
 import { db, schema } from "@draftgg/db";
-import { eq, and, sql } from "drizzle-orm";
+import { eq, and, sql, inArray } from "drizzle-orm";
 import type { QueuePort } from "@draftgg/core";
 import { syncCatalog } from "./catalog-sync";
 
@@ -38,13 +38,14 @@ export async function scheduleSyncJob(queue: QueuePort): Promise<void> {
     .set({ status: "locked" })
     .where(and(eq(schema.matchdays.status, "draft"), sql`${schema.matchdays.lockAt} <= ${now}`));
 
-  // ── Seed prices for each split's opening gameweek ──────────────────────
+  // ── Seed prices for unpriced upcoming matchdays ────────────────────────
   // price.recalc is normally chained from the PREVIOUS matchday's finalize,
-  // so a split's very first gameweek would otherwise never get priced.
+  // so a split's first gameweek — or any matchday adopted mid-season whose
+  // predecessor never went through finalize — would otherwise never get priced.
   const firstGameweeks = await db
     .select({ id: schema.matchdays.id })
     .from(schema.matchdays)
-    .where(eq(schema.matchdays.gameweekNumber, 1));
+    .where(inArray(schema.matchdays.status, ["draft", "open"]));
 
   for (const md of firstGameweeks) {
     const [existingPrice] = await db

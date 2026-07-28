@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { db, schema } from "@draftgg/db";
 import { eq, and, desc, inArray, sql } from "drizzle-orm";
-import { registry } from "@draftgg/core";
+import { registry, defaultPricingPolicy } from "@draftgg/core";
 
 export const catalogRoutes = new Hono();
 
@@ -50,6 +50,17 @@ catalogRoutes.get("/api/games/:gameId/players", async (c) => {
     conditions.push(eq(schema.teams.region, league.region));
   }
 
+  // Aggregate recent scoring for card stats (avg points + games played)
+  const scoreAgg = db
+    .select({
+      playerId: schema.playerGameweekScores.playerId,
+      avgPoints: sql<number>`avg(${schema.playerGameweekScores.points})`.as("avg_points"),
+      gamesPlayed: sql<number>`count(*)`.as("games_played"),
+    })
+    .from(schema.playerGameweekScores)
+    .groupBy(schema.playerGameweekScores.playerId)
+    .as("score_agg");
+
   const players = await db
     .select({
       id: schema.players.id,
@@ -64,7 +75,13 @@ catalogRoutes.get("/api/games/:gameId/players", async (c) => {
       teamName: schema.teams.name,
       teamAcronym: schema.teams.acronym,
       teamRegion: schema.teams.region,
-      price: matchdayId ? schema.playerPrices.price : sql<null>`NULL`,
+      // Unpriced players fall back to base price (kept in sync with lineup save)
+      price: matchdayId
+        ? sql<number>`coalesce(${schema.playerPrices.price}, ${defaultPricingPolicy.basePrice})`
+        : sql<null>`NULL`,
+      previousPrice: matchdayId ? schema.playerPrices.previousPrice : sql<null>`NULL`,
+      avgPoints: scoreAgg.avgPoints,
+      gamesPlayed: scoreAgg.gamesPlayed,
     })
     .from(schema.players)
     .leftJoin(schema.teams, eq(schema.players.currentTeamId, schema.teams.id))
@@ -74,6 +91,7 @@ catalogRoutes.get("/api/games/:gameId/players", async (c) => {
         ? and(eq(schema.playerPrices.playerId, schema.players.id), eq(schema.playerPrices.matchdayId, matchdayId))
         : sql`false`,
     )
+    .leftJoin(scoreAgg, eq(scoreAgg.playerId, schema.players.id))
     .where(and(...conditions))
     .orderBy(schema.players.handle);
 
