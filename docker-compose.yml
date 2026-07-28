@@ -89,6 +89,7 @@ services:
       - FF_LIVE_POLLING=${FF_LIVE_POLLING:-true}
       - LEAGUEPEDIA_BOT_USERNAME=${LEAGUEPEDIA_BOT_USERNAME:-}
       - LEAGUEPEDIA_BOT_PASSWORD=${LEAGUEPEDIA_BOT_PASSWORD:-}
+      - LOLESPORTS_API_KEY=${LOLESPORTS_API_KEY:-}
     restart: unless-stopped
     mem_limit: 512m
     cpus: "1"
