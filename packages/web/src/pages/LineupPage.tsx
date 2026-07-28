@@ -84,7 +84,7 @@ function PlayerCard({ player, onPick }: { player: Player; onPick: () => void }) 
   return (
     <button
       onClick={onPick}
-      className="group shrink-0 snap-start w-[148px] rounded-2xl border p-4 flex flex-col items-center gap-2.5 text-center transition-all hover:-translate-y-0.5"
+      className="group shrink-0 snap-start w-[168px] rounded-2xl border p-4 flex flex-col items-center gap-2.5 text-center transition-all hover:-translate-y-0.5"
       style={{ background: "rgba(255,255,255,0.025)", borderColor: "rgba(255,255,255,0.06)" }}
       onMouseEnter={(e) => (e.currentTarget.style.borderColor = "rgba(213,185,204,0.35)")}
       onMouseLeave={(e) => (e.currentTarget.style.borderColor = "rgba(255,255,255,0.06)")}
@@ -94,8 +94,8 @@ function PlayerCard({ player, onPick }: { player: Player; onPick: () => void }) 
         <p className="text-[13px] font-medium truncate" style={{ color: "#d2d5d8" }}>
           {player.handle}
         </p>
-        <p className="text-[11px] truncate" style={{ color: "rgba(190,197,204,0.35)" }}>
-          {player.teamAcronym ?? player.teamName ?? "—"}
+        <p className="text-[11px] truncate" title={player.teamName ?? undefined} style={{ color: "rgba(190,197,204,0.35)" }}>
+          {player.teamName ?? player.teamAcronym ?? "—"}
         </p>
       </div>
       <div
