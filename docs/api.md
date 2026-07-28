@@ -1,0 +1,171 @@
+# HTTP API reference
+
+Three surfaces:
+
+| Surface | Port | Exposure |
+|---|---|---|
+| Public API (`server`) | 3001 | proxied at `/api/*`, `/auth/*`, `/health` |
+| Worker admin + Bull Board (`worker`) | 3002 | only `/admin/queues` is proxied, behind Cloudflare Access |
+| Health/readiness | both | `/health` on each |
+
+All responses are JSON unless stated. Errors use `{ "error": "<message>" }`. Unmatched routes return
+`404 {"error":"Not found"}`; an unhandled throw returns `500 {"error":"Internal server error"}` with
+the real cause only in the server logs.
+
+## Authentication
+
+Discord OAuth → an HS256 JWT in an httpOnly cookie named **`draftgg_token`** (`sameSite=Lax`,
+`secure` in production, 7-day TTL). Claims: `sub` (Discord id), `username`, `tv` (token version),
+`iat`, `exp`.
+
+There is no auth middleware. Protected handlers call `getUser(c)`, which reads the cookie, verifies
+the signature and expiry, loads the user row, and rejects if `tv` doesn't match
+`users.tokenVersion` — that mismatch is the revocation mechanism, and `GET /auth/logout` increments
+the stored version to invalidate every outstanding token for that user.
+
+Authorization is **ownership-based only**: a league can be deleted by its `createdBy`, a lineup
+touched by its `userId`. There is no admin role in the API (`users.role` and `ADMIN_DISCORD_IDS`
+exist but nothing reads them — see the warts list in `AGENTS.md`).
+
+### Auth endpoints
+
+| Method | Path | Notes |
+|---|---|---|
+| `GET` | `/auth/discord` | Sets a `draftgg_oauth_state` cookie (10 min) and 302s to Discord's authorize URL with `scope=identify`. |
+| `GET` | `/auth/discord/callback` | Validates `state`, exchanges `code` for a token, upserts the user, sets `draftgg_token`, 302s to `FRONTEND_URL`. **Always redirects, never returns JSON** — failures land at `FRONTEND_URL?error=state_mismatch\|no_code\|token_failed\|internal`. |
+| `GET` | `/api/auth/me` | `200 {"user": null}` when signed out, `200 {"user": {id, discordId, username, displayName, avatarUrl, role}}` when signed in. Never 401 — safe to call unconditionally. |
+| `GET` | `/auth/logout` | Bumps `tokenVersion`, clears the cookie, 302s to `FRONTEND_URL`. |
+
+## Health
+
+| Method | Path | Response |
+|---|---|---|
+| `GET` | `/health` (server) | `{"ok": true}` — liveness only, no DB check |
+| `GET` | `/ready` (server) | `{"ok": bool, "db": bool}` — **always HTTP 200**, even when the DB is down; read the body |
+| `GET` | `/health` (worker, :3002) | `{"ok": bool, "db": bool, "redis": true, "workers": true}` — `redis` and `workers` are hardcoded, only `db` is real |
+
+## Catalog
+
+Read-only and unauthenticated.
+
+**`GET /api/games`** → `{ games: [{ id, slug, name, rosterShape }] }`
+Served from the in-memory registry, not the database. `rosterShape` is what the lineup builder needs
+(slots, budget, `maxPlayersPerTeam`, `captainMultiplier`).
+
+**`GET /api/games/:gameId/leagues`** → `{ leagues: [...] }`
+Competitive leagues (LEC, LCS, …) ordered by tier then name. Unknown `gameId` yields an empty array,
+not a 404.
+
+**`GET /api/games/:gameId/players`** → `{ players: [...] }`
+Query: `matchdayId?`, `leagueId?`.
+Each player carries identity (`id, handle, firstName, lastName, position, imageUrl`), team
+(`currentTeamId, teamName, teamAcronym, teamRegion`) and, **only when `matchdayId` is given**,
+valuation: `price` (coalesced to the base price of 50 when no price row exists yet),
+`previousPrice`, plus `avgPoints` and `gamesPlayed` aggregated over all finalized gameweeks.
+`leagueId` scopes the pool to teams in that competitive league's region; an unknown one returns
+`400 {"error":"Unknown league: <id>"}`.
+
+**`GET /api/games/:gameId/matchdays`** → `{ matchdays: [...] }`
+Query: `limit?` (default 100, capped at 200), `status?` (comma-separated, e.g. `draft,open,locked`),
+`leagueId?`. Ordered by `lockAt`. Each row includes `splitSlug` and `leagueName` so the UI can label
+gameweeks that share numbers across splits.
+
+**`GET /api/games/:gameId/matchdays/active`** → `{ matchday: {...} | null }`
+The earliest matchday still in `draft` or `open` — i.e. the one a user can build for.
+
+**`GET /api/games/:gameId/teams`** → `{ teams: [...] }`, ordered by name.
+
+**`GET /api/matchdays/:id`** → `{ matchday, matches: [...] }` or `404 Matchday not found`.
+
+## Fantasy leagues
+
+**`GET /api/leagues`** → `{ leagues: [...] }`
+Every fantasy league. Unauthenticated and unredacted — **it currently includes `joinCode`**, which
+leaks invite codes for private leagues. Treat as a known issue; prefer `/api/leagues/me`.
+
+**`GET /api/leagues/me`** → `{ leagues: [...] }` · **auth required**
+The caller's leagues, each with `leagueSlug`, `leagueName`, `memberCount` and the caller's `role`.
+
+**`GET /api/leagues/:id`** → `{ league, members: [{ userId, role, joinedAt, username, displayName, avatarUrl }] }`
+`404 League not found`.
+
+**`POST /api/leagues`** → `201 { id, joinCode }` · **auth required**
+Body `{ name, gameId, leagueId, type?, joinCode? }`. `type` defaults to `"private"`, which generates
+an 8-character `joinCode` when none is supplied (global leagues get `null`). `leagueId` is the
+*competitive* league the fantasy league draws from. The creator is inserted as `owner`.
+Errors: `400` for missing fields, unknown game (`registry.hasPlugin`) or unknown competitive league.
+
+**`POST /api/leagues/join`** → `{ leagueId, name }` · **auth required**
+Body `{ joinCode }`. `400 joinCode required`, `404 Invalid join code`, `409 Already a member`.
+
+**`DELETE /api/leagues/:id`** → `{ ok: true }` · **auth required, owner only**
+`403 Only the league owner can delete this league`. Memberships, lineups, lineup slots, lineup
+scores and leaderboard entries cascade away via foreign keys.
+
+## Lineups
+
+**`GET /api/lineups`** → `{ lineups: [{ ...lineup, slots: [...] }] }` · **auth required**
+Query: `leagueId?`, `matchdayId?`. Always scoped to the caller.
+
+**`POST /api/lineups`** → `{ lineupId, totalSpend }` · **auth required**
+Body:
+
+```json
+{
+  "leagueId": "…",
+  "matchdayId": "…",
+  "slots": [{ "slotId": "top", "playerId": "…", "isCaptain": false }, … ]
+}
+```
+
+Creates or updates the caller's `draft` lineup for that `(league, matchday)` — an existing draft has
+its slots deleted and re-inserted.
+
+**Prices are resolved server-side** from `player_prices` for that matchday, falling back to the
+policy base price; any `priceAtLock` sent by the client is ignored. Validation, in order: matchday
+exists → status is `draft`/`open` → `lockAt` is still in the future → league exists → slot count
+matches the roster shape → total spend within budget → per-team limit respected. All failures are
+`400`/`404` with a descriptive message (`Budget exceeded: 265 / 250`, `Matchday has already
+locked`, `Too many players from team <id>`, …).
+
+Not transactional: a failure partway through slot insertion can leave a partially populated lineup.
+Re-saving fixes it.
+
+**`POST /api/lineups/:id/lock`** → `{ success: true, lockedAt }` · **auth required, owner only**
+Requires a complete roster and a captain. Errors: `403 Not your lineup`, `400 Lineup already
+locked`, `400 Lineup is incomplete`, `400 Captain must be selected`, plus the same matchday-timing
+checks as above.
+
+## Leaderboard
+
+**`GET /api/leaderboard/:leagueId`** → `{ leagueId, matchdayId, entries: [...] }`
+Query `matchdayId?`; omit it for the cumulative board. Entries carry `userId, totalPoints, rank`
+and the user's display fields, ordered by rank. Unknown league → `entries: []`, not a 404.
+Ranking is positional, so **ties receive distinct ranks**.
+
+## Worker admin API (port 3002)
+
+Guarded by `ADMIN_SECRET`: when set, every `/admin/*` request needs
+`Authorization: Bearer $ADMIN_SECRET`; **when unset — as in production today — the routes are
+open**, and only unreachable because nginx doesn't proxy them. Set the secret before exposing any
+of these publicly.
+
+In production, reach them from inside the worker container (see `docs/operations.md`).
+
+| Method | Path | Body / query | Effect |
+|---|---|---|---|
+| `POST` | `/admin/catalog-sync` | — | Enqueues `schedule-sync`, which also runs the catalog sync (leagues, splits, matchdays, matches from lolesports). |
+| `POST` | `/admin/roster-sync` | — | Enqueues `roster-sync` (teams + players). |
+| `POST` | `/admin/price-recalc` | `{ nextMatchdayId, fromMatchdayId? }` | Enqueues pricing for a matchday. `400` if the id is missing, `404` if the matchday doesn't exist. |
+| `POST` | `/admin/score-lineups` | `{ matchdayId }` | Enqueues lineup scoring for a gameweek. No existence check. |
+| `POST` | `/admin/stats-fetch` | `{ matchId, isFinal? }` | Enqueues a stats fetch for one match (`isFinal` defaults `true`). `404` if the match doesn't exist. |
+| `POST` | `/admin/backfill-stats` | — | Enqueues a final stats fetch for **every** `final` match with no stats rows. Uses stable job ids, so it's safe to re-run. Needed for matches imported as already-completed history. |
+| `POST` | `/admin/import-oracle-elixir` | `{ csvPath }` | Imports an Oracle's Elixir season CSV **synchronously in the request** — it blocks until done and can take a while. Returns `{ ok, gamesParsed, matchesMatched, playersImported }`. The path must be readable inside the container. `force` is not exposed here; use the CLI for that. |
+| `GET` | `/admin/matchdays` | `gameId?` (default `lol`), `limit?` (default 20, max 100) | Recent matchdays with `status`, `lockAt`, `splitSlug`, `leagueName`. |
+| `GET` | `/admin/overview` | `gameId?` | Pipeline snapshot. **Field names are misleading**: `leagues` is a 0/1 existence flag, not a count; `hasMatches` ignores `gameId`. `matchdays` is a real per-status tally, and `nextMatchday` is the next draftable gameweek. |
+
+**Bull Board** — the queue UI — is mounted at `/admin/queues` and is the one worker path exposed
+publicly (`https://draft.nxssie.dev/admin/queues`, gated by Cloudflare Access). It shows a queue's
+waiting/active/completed/failed/delayed jobs and can retry them. Two caveats: it lists only queues
+the adapter has materialized (in practice `schedule-sync`, `roster-sync` and `leaderboard-refresh`,
+not all ten), and it is **not** covered by `ADMIN_SECRET` — Cloudflare Access is its only guard.

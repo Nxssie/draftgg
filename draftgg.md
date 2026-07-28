@@ -1,6 +1,27 @@
 # DraftGG — Fantasy Esports (Plan de implementación)
 
-> Nota de proyecto. Ubicación prevista del repo: `personal/draftgg`. Paquetes `@draftgg/*`.
+> **Documento de diseño original — aspiracional, NO refleja el estado actual del código.**
+> Se conserva porque explica el *por qué* de las decisiones (core agnóstico, adaptadores de
+> proveedor, scoring puro y versionado, riesgos legales de cada fuente de datos), y eso sigue siendo
+> válido. Para lo que hay implementado hoy, usa `docs/` — y ante cualquier discrepancia, **gana
+> `docs/`**.
+>
+> Divergencias conocidas respecto a este plan:
+> - **Proxy y deploy**: Traefik (Coolify) + Cloudflare Tunnel, no Caddy. Ver `docs/operations.md`.
+> - **Bull Board** está en `/admin/queues` (no `/admin/jobs`), protegido con Cloudflare Access.
+> - **CI**: no hay `.github/workflows/ci.yml` — se eliminó al desplegar con Coolify.
+> - **Alertas** a webhook de Discord y logs JSON estructurados: no implementados.
+> - **Selección de proveedor por config** (`PROVIDER_LOL_*`): no implementada. Se resuelve por orden
+>   de registro y capacidad; esas variables son configuración muerta.
+> - **`reconcile.audit`** y el shadow mode de GRID: no existen. `GridProvider` es un stub que lanza
+>   error en todos sus métodos.
+> - **Stats en vivo**: ningún proveedor declara `liveStats` — los hosts del feed de lolesports están
+>   desmantelados y los stats finales vienen de Leaguepedia.
+> - **Roles de admin** (`ADMIN_DISCORD_IDS`, `users.role`): definidos pero sin cablear; la única
+>   autorización de la API es por propiedad del recurso.
+> - **Colas**: BullMQ desde el principio; `InMemoryQueue` quedó como esqueleto no usable.
+>
+> Ubicación del repo: `personal/draftgg`. Paquetes `@draftgg/*`.
 
 ## Context
 
