@@ -106,10 +106,39 @@ export async function priceRecalcJob(
     for (const row of rows) currentPrices.set(row.playerId, row.price);
   }
 
+  // Season-long scores (last 365 days) — seed players without a prior price
+  // from their yearly performance instead of a flat base price.
+  const yearAgo = Math.floor(Date.now() / 1000) - 365 * 86400;
+  const seasonScores = await db
+    .select({
+      playerId: schema.playerGameweekScores.playerId,
+      points: schema.playerGameweekScores.points,
+    })
+    .from(schema.playerGameweekScores)
+    .innerJoin(schema.matchdays, eq(schema.playerGameweekScores.matchdayId, schema.matchdays.id))
+    .innerJoin(schema.splits, eq(schema.matchdays.splitId, schema.splits.id))
+    .innerJoin(schema.leagues, eq(schema.splits.leagueId, schema.leagues.id))
+    .where(
+      and(
+        eq(schema.leagues.gameId, gameId),
+        eq(schema.matchdays.status, "finalized"),
+        sql`${schema.matchdays.lockAt} >= ${yearAgo}`,
+      ),
+    );
+
+  const seasonByPlayer = new Map<string, number[]>();
+  for (const row of seasonScores) {
+    const list = seasonByPlayer.get(row.playerId) ?? [];
+    list.push(row.points);
+    seasonByPlayer.set(row.playerId, list);
+  }
+
   // Compute new prices (pure function in core)
   const input = playerIds.map((id) => ({
     playerId: id,
-    currentPrice: currentPrices.get(id) ?? defaultPricingPolicy.basePrice,
+    currentPrice:
+      currentPrices.get(id) ??
+      defaultPricingPolicy.seedPrice(seasonByPlayer.get(id) ?? []),
     recentScores: scoresByPlayer.get(id) ?? [],
   }));
 

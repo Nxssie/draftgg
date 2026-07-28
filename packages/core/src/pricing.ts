@@ -15,6 +15,8 @@ export interface PricingPolicy {
     playerRecentScores: number[],
     currentPrice: number,
   ): number;
+  /** Initial price for a player with no prior price, from season-long scores. */
+  seedPrice(seasonScores: number[]): number;
 }
 
 /**
@@ -46,6 +48,18 @@ export const defaultPricingPolicy: PricingPolicy = {
     newPrice = Math.max(this.floorPrice, Math.min(this.ceilingPrice, newPrice));
 
     return newPrice;
+  },
+
+  seedPrice(seasonScores: number[]): number {
+    if (seasonScores.length === 0) return this.basePrice;
+
+    // Season-long average against the same neutral point as compute(),
+    // so a consistently strong year starts the player above base price.
+    const avgPoints = seasonScores.reduce((a, b) => a + b, 0) / seasonScores.length;
+    const multiplier = 1 + (avgPoints - 113) * 0.003;
+
+    const price = Math.round(this.basePrice * multiplier);
+    return Math.max(this.floorPrice, Math.min(this.ceilingPrice, price));
   },
 };
 
