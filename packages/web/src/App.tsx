@@ -5,6 +5,10 @@ import { LeaguesPage } from "./pages/LeaguesPage";
 import { LineupPage } from "./pages/LineupPage";
 import { LeaderboardPage } from "./pages/LeaderboardPage";
 import { MatchesPage } from "./pages/MatchesPage";
+import { MePage } from "./pages/MePage";
+import { RankedPage } from "./pages/RankedPage";
+import { PlayerDetailPage } from "./pages/PlayerDetailPage";
+import { AdminPage } from "./pages/AdminPage";
 
 export function App() {
   return (
@@ -17,6 +21,10 @@ export function App() {
           <Route path="/leagues/:leagueId/lineup/:matchdayId" element={<LineupPage />} />
           <Route path="/leagues/:leagueId/leaderboard" element={<LeaderboardPage />} />
           <Route path="/matchdays/:matchdayId" element={<MatchesPage />} />
+          <Route path="/ranked" element={<RankedPage />} />
+          <Route path="/ranked/players/:puuid" element={<PlayerDetailPage />} />
+          <Route path="/admin" element={<AdminPage />} />
+          <Route path="/me" element={<MePage />} />
         </Routes>
       </main>
     </div>
@@ -25,6 +33,14 @@ export function App() {
 
 function Nav() {
   const location = useLocation();
+  const [user, setUser] = useState<{ username: string; avatarUrl: string | null; isAdmin?: boolean } | null | undefined>(undefined);
+
+  useEffect(() => {
+    fetch("/api/auth/me", { credentials: "include" })
+      .then((r) => r.json())
+      .then((data) => setUser(data.user ?? null))
+      .catch(() => setUser(null));
+  }, []);
 
   const link = (to: string, label: string) => (
     <Link
@@ -55,8 +71,11 @@ function Nav() {
           </Link>
           <nav className="flex items-center gap-7">
             {link("/", "Home")}
-            {link("/leagues", "Leagues")}
-            <AuthButton />
+            {link("/leagues", "Fantasy")}
+            {link("/ranked", "Ranked")}
+            {user?.isAdmin && link("/admin", "Admin")}
+            {link("/me", "Me")}
+            <AuthButton user={user} />
           </nav>
         </div>
       </div>
@@ -64,16 +83,7 @@ function Nav() {
   );
 }
 
-function AuthButton() {
-  const [user, setUser] = useState<{ username: string; avatarUrl: string | null } | null | undefined>(undefined);
-
-  useEffect(() => {
-    fetch("/api/auth/me", { credentials: "include" })
-      .then((r) => r.json())
-      .then((data) => setUser(data.user ?? null))
-      .catch(() => setUser(null));
-  }, []);
-
+function AuthButton({ user }: { user: { username: string; avatarUrl: string | null } | null | undefined }) {
   if (user === undefined)
     return <div className="w-20 h-7 rounded-lg animate-pulse" style={{ background: "rgba(210,213,216,0.06)" }} />;
 
