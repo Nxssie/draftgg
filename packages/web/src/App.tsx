@@ -4,6 +4,7 @@ import { HomePage } from "./pages/HomePage";
 import { LeaguesPage } from "./pages/LeaguesPage";
 import { LineupPage } from "./pages/LineupPage";
 import { LeaderboardPage } from "./pages/LeaderboardPage";
+import { MatchesPage } from "./pages/MatchesPage";
 
 export function App() {
   return (
@@ -15,6 +16,7 @@ export function App() {
           <Route path="/leagues" element={<LeaguesPage />} />
           <Route path="/leagues/:leagueId/lineup/:matchdayId" element={<LineupPage />} />
           <Route path="/leagues/:leagueId/leaderboard" element={<LeaderboardPage />} />
+          <Route path="/matchdays/:matchdayId" element={<MatchesPage />} />
         </Routes>
       </main>
     </div>

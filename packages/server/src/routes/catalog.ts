@@ -382,7 +382,7 @@ catalogRoutes.post("/api/leagues/join", async (c) => {
   return c.json({ leagueId: league.id, name: league.name });
 });
 
-// ── GET /api/matchdays/:id — matchday with matches ───────
+// ── GET /api/matchdays/:id — matchday with matches (includes team names) ──
 catalogRoutes.get("/api/matchdays/:id", async (c) => {
   const { id } = c.req.param();
   const [matchday] = await db
@@ -399,5 +399,35 @@ catalogRoutes.get("/api/matchdays/:id", async (c) => {
     .where(eq(schema.matches.matchdayId, id))
     .orderBy(schema.matches.startedAt);
 
-  return c.json({ matchday, matches });
+  // Collect unique team ids from matches (no Drizzle alias needed for self-join)
+  const teamIds = new Set<string>();
+  for (const m of matches) {
+    teamIds.add(m.team1Id);
+    teamIds.add(m.team2Id);
+  }
+  const teams = teamIds.size > 0
+    ? await db
+        .select({ id: schema.teams.id, name: schema.teams.name, acronym: schema.teams.acronym })
+        .from(schema.teams)
+        .where(inArray(schema.teams.id, [...teamIds]))
+    : [];
+  const teamMap = Object.fromEntries(teams.map((t) => [t.id, { name: t.name, acronym: t.acronym }]));
+
+  const matchesWithTeams = matches.map((m) => ({
+    ...m,
+    team1: teamMap[m.team1Id] ?? null,
+    team2: teamMap[m.team2Id] ?? null,
+  }));
+
+  // Include split + league info for the header
+  const [splitInfo] = matchday.splitId
+    ? await db.select({ id: schema.splits.id, slug: schema.splits.slug, name: schema.splits.name, leagueId: schema.splits.leagueId }).from(schema.splits).where(eq(schema.splits.id, matchday.splitId)).limit(1)
+    : [];
+  let leagueInfo = null;
+  if (splitInfo?.leagueId) {
+    const [row] = await db.select({ id: schema.leagues.id, slug: schema.leagues.slug, name: schema.leagues.name }).from(schema.leagues).where(eq(schema.leagues.id, splitInfo.leagueId)).limit(1);
+    leagueInfo = row;
+  }
+
+  return c.json({ matchday, matches: matchesWithTeams, split: splitInfo ?? null, league: leagueInfo });
 });
