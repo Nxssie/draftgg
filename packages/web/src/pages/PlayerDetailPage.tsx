@@ -3,6 +3,8 @@ import type { MouseEvent } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { TierBadge, TIER_COLORS } from "../components/TierBadge";
 import { ArrowClockwiseIcon } from "../components/icons";
+import { MatchHistoryRow, type MatchHistoryMatch } from "../components/MatchHistoryRow";
+import { useDdragonVersion } from "../components/RiotIcons";
 import { formatRelative } from "./RankedPage";
 
 type HistoryPoint = {
@@ -19,19 +21,6 @@ type RankedResult = {
   win: boolean;
 };
 
-type MatchRow = {
-  matchId: string;
-  playedAt: number;
-  durationSec: number;
-  queueId: number;
-  championName: string;
-  role: string;
-  win: boolean;
-  kills: number;
-  deaths: number;
-  assists: number;
-};
-
 type PlayerData = {
   gameId: string;
   queue: string;
@@ -40,7 +29,8 @@ type PlayerData = {
   account: { gameName: string; tagLine: string; platform: string; region: string; lastSyncAt: number | null };
   standing: { tier: string; rank: string; leaguePoints: number; wins: number; losses: number; updatedAt: number } | null;
   history: HistoryPoint[];
-  matches: MatchRow[];
+  matches: MatchHistoryMatch[];
+  matchesHasMore: boolean;
   rankedMatches: RankedResult[];
   /** Seconds until the next manual sync may run; 0 = ready. */
   forceUpdateWaitSec: number;
@@ -48,23 +38,6 @@ type PlayerData = {
 
 const DAY_OPTIONS = [7, 30, 60, 90] as const;
 type Days = (typeof DAY_OPTIONS)[number];
-
-const QUEUE_LABELS: Record<number, string> = {
-  400: "Normal Draft",
-  420: "Ranked Solo/Duo",
-  430: "Normal Blind",
-  440: "Ranked Flex",
-  450: "ARAM",
-};
-
-const ROLE_LABELS: Record<string, string> = {
-  TOP: "Top",
-  JUNGLE: "Jungle",
-  MIDDLE: "Mid",
-  BOTTOM: "Bot",
-  UTILITY: "Support",
-  SUPPORT: "Support",
-};
 
 // Ladder scale for the evolution chart. Raw LP is 0-100 per division, so a
 // plain LP axis is meaningless — map to a continuous ladder position instead:
@@ -87,10 +60,6 @@ function fmtDate(ts: number): string {
   return new Date(ts * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
-function fmtDuration(sec: number): string {
-  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
-}
-
 function fmtWait(sec: number): string {
   const m = Math.floor(sec / 60);
   const s = sec % 60;
@@ -98,43 +67,6 @@ function fmtWait(sec: number): string {
 }
 
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
-
-// Latest Data Dragon version is fetched once and shared across the page —
-// champion icons come from the same CDN the ranked import job uses.
-const ddragonVersion: Promise<string | null> = fetch("https://ddragon.leagueoflegends.com/api/versions.json")
-  .then((r) => r.json())
-  .then((v: string[]) => v[0] ?? null)
-  .catch(() => null);
-
-function ChampionIcon({ name }: { name: string }) {
-  const [version, setVersion] = useState<string | null>(null);
-  const [broken, setBroken] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    ddragonVersion.then((v) => { if (!cancelled) setVersion(v); });
-    return () => { cancelled = true; };
-  }, []);
-
-  if (!name || !version || broken) {
-    return (
-      <div className="w-9 h-9 rounded-[7px] flex items-center justify-center text-[11px] font-semibold shrink-0"
-        style={{ background: "rgba(213,185,204,0.08)", color: "#d5b9cc" }}>
-        {(name || "?").charAt(0).toUpperCase()}
-      </div>
-    );
-  }
-
-  return (
-    <img
-      src={`https://ddragon.leagueoflegends.com/cdn/${version}/img/champion/${name}.png`}
-      alt={name}
-      onError={() => setBroken(true)}
-      className="w-9 h-9 rounded-[7px] shrink-0 object-cover"
-      style={{ outline: "1px solid rgba(255,255,255,0.07)" }}
-    />
-  );
-}
 
 // Hand-rolled SVG chart — one dependency fewer than a chart lib, and it
 // matches the table's restrained style. Y axis is ladder position (division
@@ -400,6 +332,10 @@ export function PlayerDetailPage() {
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [waitSec, setWaitSec] = useState(0); // countdown for the manual-sync rate limit
+  const [extraMatches, setExtraMatches] = useState<MatchHistoryMatch[]>([]);
+  const [matchesHasMore, setMatchesHasMore] = useState(false);
+  const [loadingMoreMatches, setLoadingMoreMatches] = useState(false);
+  const ddragonVersion = useDdragonVersion();
 
   const playerUrl = (p: string, q: string | null) =>
     `/api/leaderboards/ranked/players/${encodeURIComponent(p)}` +
@@ -412,10 +348,29 @@ export function PlayerDetailPage() {
     setLoading(true);
     fetch(playerUrl(puuid, queue))
       .then((r) => r.json())
-      .then((d) => setData(d))
+      .then((d) => {
+        setData(d);
+        setExtraMatches([]);
+        setMatchesHasMore(Boolean(d?.matchesHasMore));
+      })
       .catch(() => setData(null))
       .finally(() => setLoading(false));
   }, [puuid, queue]);
+
+  const allMatches = useMemo(() => [...(data?.matches ?? []), ...extraMatches], [data, extraMatches]);
+
+  function loadMoreMatches() {
+    if (!puuid) return;
+    setLoadingMoreMatches(true);
+    fetch(`/api/leaderboards/ranked/players/${encodeURIComponent(puuid)}/matches?offset=${allMatches.length}`)
+      .then((r) => r.json())
+      .then((d) => {
+        setExtraMatches((prev) => [...prev, ...(d.matches ?? [])]);
+        setMatchesHasMore(Boolean(d.hasMore));
+      })
+      .catch(() => {})
+      .finally(() => setLoadingMoreMatches(false));
+  }
 
   // Adopt the server-side rate-limit window on (re)load so the button stays
   // disabled across page reloads, not just within one visit.
@@ -681,60 +636,48 @@ export function PlayerDetailPage() {
       </div>
 
       {/* Match history */}
-      <div className="rounded-2xl border overflow-hidden"
-        style={{ background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.055)" }}>
-        <div className="flex items-center justify-between px-5 py-3 border-b"
-          style={{ borderColor: "rgba(255,255,255,0.055)" }}>
-          <span className="text-[10px] uppercase tracking-[0.15em]" style={{ color: "rgba(190,197,204,0.28)" }}>
+      <div>
+        <div className="flex items-center justify-between mb-3">
+          <p className="text-[10px] uppercase tracking-[0.18em]" style={{ color: "rgba(190,197,204,0.28)" }}>
             Match History
-          </span>
+          </p>
           <span className="text-[11px] font-mono" style={{ color: "rgba(190,197,204,0.3)" }}>
-            {data.matches.length}
+            {allMatches.length}
           </span>
         </div>
 
-        {data.matches.length === 0 ? (
-          <div className="px-5 py-8 text-center">
+        {allMatches.length === 0 ? (
+          <div className="rounded-2xl p-8 text-center border"
+            style={{ background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.055)" }}>
             <p className="text-[13px]" style={{ color: "rgba(190,197,204,0.3)" }}>
               No matches synced yet — they appear after the next account sync.
             </p>
           </div>
         ) : (
-          data.matches.map((m) => (
-            <div key={m.matchId} className="flex items-center gap-3.5 px-5 py-3 border-b last:border-b-0"
-              style={{ borderColor: "rgba(255,255,255,0.035)" }}>
-              <ChampionIcon name={m.championName} />
-              <div className="min-w-0">
-                <p className="text-[13px] truncate" style={{ color: "#d2d5d8" }}>
-                  {m.championName}
-                  {m.role && (
-                    <span className="text-[11px] ml-1.5" style={{ color: "rgba(190,197,204,0.3)" }}>
-                      {ROLE_LABELS[m.role] ?? m.role}
-                    </span>
-                  )}
-                </p>
-                <p className="text-[11px]" style={{ color: "rgba(190,197,204,0.3)" }}>
-                  {QUEUE_LABELS[m.queueId] ?? "Other"} · {formatRelative(m.playedAt)}
-                </p>
-              </div>
-              <div className="ml-auto flex items-center gap-4 shrink-0">
-                <span className="text-[11px] font-mono" style={{ color: "rgba(190,197,204,0.3)" }}>
-                  {fmtDuration(m.durationSec)}
-                </span>
-                <span className="text-[13px] font-mono" style={{ color: "#d2d5d8" }}>
-                  {m.kills}
-                  <span style={{ color: "rgba(213,120,120,0.85)" }}> / {m.deaths} / </span>
-                  {m.assists}
-                </span>
-                <span className="w-6 h-6 rounded-md flex items-center justify-center text-[11px] font-mono font-semibold"
-                  style={m.win
-                    ? { background: "rgba(191,208,202,0.12)", color: "#bfd0ca" }
-                    : { background: "rgba(213,120,120,0.12)", color: "#e0a0a0" }}>
-                  {m.win ? "W" : "L"}
-                </span>
-              </div>
-            </div>
-          ))
+          <div className="space-y-2 max-h-[560px] overflow-y-auto pr-1">
+            {allMatches.map((m) => (
+              <MatchHistoryRow
+                key={m.matchId}
+                match={m}
+                puuid={puuid!}
+                detailUrl={`/api/leaderboards/ranked/players/${encodeURIComponent(puuid!)}/matches/${m.matchId}`}
+                ddragonVersion={ddragonVersion}
+              />
+            ))}
+          </div>
+        )}
+
+        {matchesHasMore && (
+          <div className="flex justify-center pt-3">
+            <button
+              onClick={loadMoreMatches}
+              disabled={loadingMoreMatches}
+              className="text-[12px] px-4 py-2 rounded-lg border transition-all disabled:opacity-40"
+              style={{ background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.08)", color: "rgba(190,197,204,0.5)" }}
+            >
+              {loadingMoreMatches ? "Loading…" : "Load more"}
+            </button>
+          </div>
         )}
       </div>
     </div>

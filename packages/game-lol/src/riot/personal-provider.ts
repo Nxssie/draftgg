@@ -2,12 +2,13 @@ import {
   AccountNotFoundError,
   type PersonalMatch,
   type PersonalMatchProvider,
+  type PersonalMatchup,
   type RankedStanding,
   type ResolveAccountInput,
   type ResolvedAccount,
 } from "@draftgg/core";
 import { RiotApiClient, RiotApiError, regionForPlatform, RIOT_PLATFORMS } from "./client";
-import { mapPersonalMatch } from "./map-match";
+import { mapMatchup, mapPersonalMatch } from "./map-match";
 
 /** Solo queue / personal match data from the official Riot API. */
 export class RiotPersonalProvider implements PersonalMatchProvider {
@@ -81,5 +82,11 @@ export class RiotPersonalProvider implements PersonalMatchProvider {
       // The icon is cosmetic — a summoner-v4 failure must not break imports.
       return null;
     }
+  }
+
+  async fetchMatchup(input: { platform: string; matchId: string }): Promise<PersonalMatchup> {
+    const region = regionForPlatform(input.platform);
+    const match = await this.client.getMatch(region, input.matchId);
+    return mapMatchup(match);
   }
 }

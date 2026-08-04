@@ -422,4 +422,31 @@ export interface PersonalMatchProvider {
   fetchRankedStandings(input: { puuid: string; platform: string }): Promise<RankedStanding[]>;
   /** Profile icon id (e.g. Riot summoner-v4) if the game exposes one; null otherwise. */
   fetchProfileIconId?(input: { puuid: string; platform: string }): Promise<number | null>;
+  /**
+   * The whole match (all participants), for the Matchup tab. Never stored —
+   * fetched live only when that tab is opened, unlike fetchPersonalMatch's
+   * output which is persisted per tracked account.
+   */
+  fetchMatchup?(input: { platform: string; matchId: string }): Promise<PersonalMatchup>;
+}
+
+export interface PersonalMatchupParticipant {
+  puuid: string;
+  gameName: string;
+  tagLine: string;
+  championName: string;
+  /** Riot's team id: 100 (blue) or 200 (red). */
+  teamId: number;
+  role: string;
+  win: boolean;
+  kills: number;
+  deaths: number;
+  assists: number;
+  items: number[];
+}
+
+export interface PersonalMatchup {
+  matchId: string;
+  durationSec: number;
+  participants: PersonalMatchupParticipant[];
 }

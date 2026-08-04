@@ -163,10 +163,25 @@ tracking not configured.
 **`POST /api/me/game-accounts/:platform/sync`** → `{ ok: true }` · **auth required**
 Enqueues an on-demand sync for that linked account. `404` if not linked. Query: `gameId?`.
 
-**`GET /api/me/matches`** → `{ matches: [...] }` · **auth required**
+**`GET /api/me/matches`** → `{ matches: [...], hasMore }` · **auth required**
 Query: `gameId?` (default `lol`), `limit?` (default 20, max 100), `offset?`. The caller's
 personal matches across all their linked accounts for that game, newest first. Each match
-carries K/D/A, champion, items, runes (`perks`), patch and a `stats` JSONB with cs/vision/gold.
+carries K/D/A, champion, patch, a `stats` JSONB (cs/vision/gold/damage/wards/level) and,
+for `lol`, a heuristic 0-10 `rating` (`packages/game-lol/src/riot/personal-rating.ts`).
+`hasMore` is whether a further page exists (fetched via `offset += limit`), so the client can
+show/hide a "load more" control without a separate count query. Items/runes/purchase timeline
+are deliberately excluded here — loaded per match on demand, see below.
+
+**`GET /api/me/matches/:matchId`** → `{ match: { items, perks, itemEvents } }` · **auth required**
+Build tab data for one of the caller's matches. Matches synced before item events existed have
+an empty `itemEvents` — backfilled live from Riot on first request and persisted, so later
+views are a plain DB read (`packages/server/src/lib/match-detail.ts`). `404` if the match isn't
+one of the caller's.
+
+**`GET /api/me/matches/:matchId/matchup`** → `{ matchup: { matchId, durationSec, participants } }`
+· **auth required** · Matchup tab data: all 10 participants (`gameName`, `tagLine`, `championName`,
+`teamId` 100/200, `role`, `win`, K/D/A, `items`), fetched live from Riot — never stored. `404` if
+the match isn't one of the caller's, `503` if personal tracking isn't configured.
 
 **`GET /api/leaderboards/ranked`** → `{ gameId, queue, queues, entries: [...] }` · public
 The ranked ladder of users who linked a game account. Query: `gameId?` (default `lol`),
@@ -175,6 +190,25 @@ The ranked ladder of users who linked a game account. Query: `gameId?` (default 
 user's display fields, the Riot ID, `tier`/`division`/`leaguePoints`, `wins`/`losses` and
 `updatedAt`, ordered by rank (tier → division → LP, `rank` is positional). Errors: `400`
 unknown queue, `404` unknown game or game without a ranked ladder.
+
+**`GET /api/leaderboards/ranked/players/:puuid`** → public
+Current standing, LP history (`history`, query `days?` — one of `7`/`30`/`60`/`90`, default
+`30`), the first page of match history (`matches`, all queues, newest first, 20 per page,
+`matchesHasMore`, same per-match shape as `/api/me/matches` including `stats`/`rating`), and
+`rankedMatches` (chronological W/L scoped to `queue?` within the `days` window, for the
+win-rate chart). `404` unknown game/player/queue.
+
+**`GET /api/leaderboards/ranked/players/:puuid/matches`** → `{ matches: [...], hasMore }` · public
+"Load more" beyond the detail route's first page. Query: `limit?` (default 20, max 100),
+`offset?`. Same shape and `hasMore` semantics as `/api/me/matches`.
+
+**`GET /api/leaderboards/ranked/players/:puuid/matches/:matchId`** → `{ match: {...} }` · public
+Build tab data for this match — same shape and item-events-backfill behavior as
+`GET /api/me/matches/:matchId`, scoped to `:puuid` instead of the caller's session.
+
+**`GET /api/leaderboards/ranked/players/:puuid/matches/:matchId/matchup`** → `{ matchup: {...} }`
+· public · Same as `GET /api/me/matches/:matchId/matchup`, scoped to `:puuid`. `503` if the
+account's platform can't be resolved or personal tracking isn't configured.
 
 ## Admin API (server, `/api/admin/*`)
 

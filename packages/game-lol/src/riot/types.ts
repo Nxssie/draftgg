@@ -25,8 +25,11 @@ export interface RiotPerkStyleDto {
 export interface RiotParticipantDto {
   participantId: number;
   puuid: string;
+  riotIdGameName: string;
+  riotIdTagline: string;
   championId: number;
   championName: string;
+  teamId: number;
   teamPosition: string;
   individualPosition: string;
   win: boolean;

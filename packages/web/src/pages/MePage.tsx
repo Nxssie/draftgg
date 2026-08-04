@@ -1,4 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
+import { MatchHistoryRow, type MatchHistoryMatch } from "../components/MatchHistoryRow";
+import { useDdragonVersion } from "../components/RiotIcons";
+import { formatRelative } from "./RankedPage";
 
 type LinkedAccount = {
   userId: string;
@@ -12,23 +15,9 @@ type LinkedAccount = {
   linkedAt: number;
 };
 
-type PersonalMatch = {
-  puuid: string;
-  matchId: string;
-  playedAt: number;
-  durationSec: number;
-  patch: string;
-  queueId: number;
-  championId: number;
-  championName: string;
-  role: string;
-  win: boolean;
-  kills: number;
-  deaths: number;
-  assists: number;
-  stats: { cs?: number };
-  rating: number | null;
-};
+type PersonalMatch = MatchHistoryMatch & { puuid: string };
+
+const MATCHES_PAGE_SIZE = 20;
 
 const PLATFORMS = [
   { id: "euw1", label: "EUW" },
@@ -43,310 +32,6 @@ const PLATFORMS = [
   { id: "tr1", label: "TR" },
   { id: "ru", label: "RU" },
 ];
-
-const ROLE_LABELS: Record<string, string> = {
-  MIDDLE: "MID",
-  BOTTOM: "BOT",
-  UTILITY: "SUPP",
-};
-
-const QUEUE_LABELS: Record<number, string> = {
-  400: "Normal",
-  420: "SoloQ",
-  430: "Blind",
-  440: "Flex",
-  450: "ARAM",
-  1700: "Arena",
-  1900: "URF",
-};
-
-// Riot's championName differs from the Data Dragon file name in a few cases.
-const DDRAGON_NAME_FIXES: Record<string, string> = {
-  FiddleSticks: "Fiddlesticks",
-};
-
-// ddragon publishes one version per patch as "<major>.<minor>.1"; freshly shipped
-// patches may lag a few hours, so callers fall back to the latest published version.
-function ddragonVersion(patch: string, latestVersion: string | null): string | null {
-  return patch ? `${patch.split(".").slice(0, 2).join(".")}.1` : latestVersion;
-}
-
-function ChampionIcon({
-  championName,
-  patch,
-  win,
-  latestVersion,
-}: {
-  championName: string;
-  patch: string;
-  win: boolean;
-  latestVersion: string | null;
-}) {
-  const [useFallback, setUseFallback] = useState(false);
-  const [broken, setBroken] = useState(false);
-
-  const name = DDRAGON_NAME_FIXES[championName] ?? championName;
-  const version = useFallback ? latestVersion : ddragonVersion(patch, latestVersion);
-
-  const border = win ? "rgba(74,222,128,0.25)" : "rgba(248,113,113,0.25)";
-
-  if (!version || broken) {
-    return (
-      <div className="w-10 h-10 shrink-0 rounded-lg flex items-center justify-center border"
-        style={{ background: win ? "rgba(74,222,128,0.08)" : "rgba(248,113,113,0.08)", borderColor: border }}>
-        <span className="text-[13px] font-semibold uppercase" style={{ color: win ? "#86efac" : "#fca5a5" }}>
-          {championName[0]?.toUpperCase()}
-        </span>
-      </div>
-    );
-  }
-
-  return (
-    <img
-      src={`https://ddragon.leagueoflegends.com/cdn/${version}/img/champion/${name}.png`}
-      alt={championName}
-      title={championName}
-      loading="lazy"
-      className="w-10 h-10 shrink-0 rounded-lg border object-cover"
-      style={{ borderColor: border }}
-      onError={() => {
-        if (!useFallback && latestVersion && latestVersion !== version) setUseFallback(true);
-        else setBroken(true);
-      }}
-    />
-  );
-}
-
-function ItemIcon({
-  itemId,
-  patch,
-  latestVersion,
-  size = 32,
-}: {
-  itemId: number;
-  patch: string;
-  latestVersion: string | null;
-  size?: number;
-}) {
-  const [useFallback, setUseFallback] = useState(false);
-  const [broken, setBroken] = useState(false);
-  const version = useFallback ? latestVersion : ddragonVersion(patch, latestVersion);
-
-  if (!version || broken) {
-    return (
-      <div className="shrink-0 rounded-md border"
-        style={{ width: size, height: size, background: "rgba(255,255,255,0.03)", borderColor: "rgba(255,255,255,0.08)" }} />
-    );
-  }
-
-  return (
-    <img
-      src={`https://ddragon.leagueoflegends.com/cdn/${version}/img/item/${itemId}.png`}
-      alt={`Item ${itemId}`}
-      loading="lazy"
-      className="shrink-0 rounded-md border"
-      style={{ width: size, height: size, borderColor: "rgba(255,255,255,0.08)" }}
-      onError={() => {
-        if (!useFallback && latestVersion && latestVersion !== version) setUseFallback(true);
-        else setBroken(true);
-      }}
-    />
-  );
-}
-
-type MatchBuild = {
-  items: number[];
-  itemEvents: { t: number; itemId: number }[];
-};
-
-/** Purchases made within the same shop visit cluster into one trip. */
-function groupPurchases(events: { t: number; itemId: number }[], maxGapSec = 60): { t: number; itemIds: number[] }[] {
-  const trips: { t: number; itemIds: number[] }[] = [];
-  for (const e of [...events].sort((a, b) => a.t - b.t)) {
-    const last = trips[trips.length - 1];
-    if (last && e.t - last.t <= maxGapSec) last.itemIds.push(e.itemId);
-    else trips.push({ t: e.t, itemIds: [e.itemId] });
-  }
-  return trips;
-}
-
-/**
- * Purchase history as a sequential chain of shop trips (op.gg style): each
- * trip is a tight grid of item icons with its game-time label underneath,
- * chained by "›" separators in a flex-wrap row so trips flow left to right
- * and wrap onto a new line once the row runs out of width.
- */
-function PurchaseTimeline({
-  events,
-  durationSec,
-  patch,
-  latestVersion,
-}: {
-  events: { t: number; itemId: number }[];
-  durationSec: number;
-  patch: string;
-  latestVersion: string | null;
-}) {
-  const trips = groupPurchases(events, Math.max(60, Math.round(durationSec * 0.05)));
-
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      {trips.map((trip, i) => (
-        <div key={trip.t} className="flex items-center gap-2">
-          {i > 0 && (
-            <svg viewBox="0 0 16 16" fill="none" className="w-5 h-5 shrink-0" style={{ color: "rgba(190,197,204,0.3)" }}>
-              <path d="M6 4l4 4-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          )}
-          <div className="flex flex-col items-center gap-1.5 py-1">
-            <div className="flex flex-wrap justify-center gap-1" style={{ maxWidth: 116 }}>
-              {trip.itemIds.map((id, j) => (
-                <ItemIcon key={`${id}-${j}`} itemId={id} patch={patch} latestVersion={latestVersion} size={34} />
-              ))}
-            </div>
-            <span className="text-[12px] font-mono leading-none" style={{ color: "rgba(190,197,204,0.4)" }}>
-              {Math.round(trip.t / 60)} min
-            </span>
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function RatingBadge({ rating }: { rating: number | null }) {
-  if (rating === null) return null;
-
-  const [color, background, borderColor] =
-    rating >= 8
-      ? ["#f2f1ec", "rgba(242,241,236,0.1)", "rgba(242,241,236,0.25)"]
-      : rating >= 6.5
-        ? ["#bfd0ca", "rgba(191,208,202,0.1)", "rgba(191,208,202,0.25)"]
-        : rating >= 4.5
-          ? ["rgba(210,213,216,0.65)", "rgba(210,213,216,0.05)", "rgba(210,213,216,0.14)"]
-          : ["#d5b9cc", "rgba(213,185,204,0.1)", "rgba(213,185,204,0.25)"];
-
-  return (
-    <div className="shrink-0 rounded-lg border px-2.5 py-1 text-center" style={{ background, borderColor }}>
-      <p className="text-[13px] font-mono font-semibold leading-none" style={{ color }}>
-        {rating.toFixed(2)}
-      </p>
-      <p className="text-[9px] mt-0.5 uppercase tracking-wide" style={{ color: "rgba(190,197,204,0.3)" }}>
-        Rating
-      </p>
-    </div>
-  );
-}
-
-function MatchRow({ m, ddragonVersion: latestVersion }: { m: PersonalMatch; ddragonVersion: string | null }) {
-  const [open, setOpen] = useState(false);
-  const [build, setBuild] = useState<MatchBuild | null>(null);
-
-  const toggle = async () => {
-    const next = !open;
-    setOpen(next);
-    if (next && build === null) {
-      try {
-        const res = await fetch(`/api/me/matches/${m.matchId}`, { credentials: "include" });
-        const data = await res.json();
-        setBuild({ items: data.match?.items ?? [], itemEvents: data.match?.itemEvents ?? [] });
-      } catch {
-        setBuild({ items: [], itemEvents: [] });
-      }
-    }
-  };
-
-  return (
-    <div className="rounded-2xl border"
-      style={{
-        background: m.win ? "rgba(74,222,128,0.04)" : "rgba(248,113,113,0.04)",
-        borderColor: m.win ? "rgba(74,222,128,0.12)" : "rgba(248,113,113,0.12)",
-        boxShadow: m.win ? "0 0 28px rgba(74,222,128,0.06)" : "0 0 28px rgba(248,113,113,0.06)",
-      }}>
-      <button type="button" onClick={toggle} className="flex w-full items-center gap-4 px-5 py-3 text-left">
-        <ChampionIcon championName={m.championName} patch={m.patch} win={m.win} latestVersion={latestVersion} />
-        {/* Champion */}
-        <div className="flex-1 min-w-0">
-          <p className="text-[14px] truncate" style={{ color: "#d2d5d8" }}>
-            {m.championName}
-            {m.role && (
-              <span className="ml-2 text-[11px] uppercase tracking-wide" style={{ color: "rgba(190,197,204,0.3)" }}>
-                {ROLE_LABELS[m.role] ?? m.role.toLowerCase()}
-              </span>
-            )}
-          </p>
-          <p className="text-[11px]" style={{ color: "rgba(190,197,204,0.3)" }}>
-            {QUEUE_LABELS[m.queueId] ?? `Queue ${m.queueId}`} · {formatDuration(m.durationSec)} · patch {m.patch.split(".").slice(0, 2).join(".")}
-          </p>
-        </div>
-        {/* KDA */}
-        <div className="text-right shrink-0">
-          <p className="text-[13px] font-mono" style={{ color: "#d2d5d8" }}>
-            {m.kills}<span style={{ color: "rgba(210,213,216,0.25)" }}>/</span>
-            <span style={{ color: "#d5b9cc" }}>{m.deaths}</span>
-            <span style={{ color: "rgba(210,213,216,0.25)" }}>/</span>{m.assists}
-          </p>
-          <p className="text-[11px]" style={{ color: "rgba(190,197,204,0.3)" }}>
-            {m.stats?.cs ?? 0} CS · {formatRelative(m.playedAt)}
-          </p>
-        </div>
-        <RatingBadge rating={m.rating} />
-        <svg viewBox="0 0 16 16" fill="none"
-          className={`w-4 h-4 shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
-          style={{ color: "rgba(190,197,204,0.4)" }}>
-          <path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      </button>
-      {open && (
-        <div className="border-t px-5 py-3 space-y-3" style={{ borderColor: "rgba(255,255,255,0.055)" }}>
-          {build === null ? (
-            <div className="flex gap-2">
-              {[0, 1, 2, 3, 4, 5].map((i) => (
-                <div key={i} className="w-8 h-8 rounded-md animate-pulse" style={{ background: "rgba(255,255,255,0.03)" }} />
-              ))}
-            </div>
-          ) : (
-            <>
-              <div>
-                <p className="text-[11px] uppercase tracking-[0.14em] mb-2" style={{ color: "rgba(190,197,204,0.28)" }}>
-                  Final build
-                </p>
-                {build.items.length === 0 ? (
-                  <p className="text-[13px]" style={{ color: "rgba(190,197,204,0.3)" }}>No build data for this match.</p>
-                ) : (
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    {build.items.map((id, i) => (
-                      <ItemIcon key={`${id}-${i}`} itemId={id} patch={m.patch} latestVersion={latestVersion} size={40} />
-                    ))}
-                  </div>
-                )}
-              </div>
-              {build.itemEvents.length > 0 && (
-                <div>
-                  <p className="text-[11px] uppercase tracking-[0.14em] mb-2" style={{ color: "rgba(190,197,204,0.28)" }}>
-                    Purchases
-                  </p>
-                  <PurchaseTimeline events={build.itemEvents} durationSec={m.durationSec} patch={m.patch} latestVersion={latestVersion} />
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function formatRelative(ts: number): string {
-  const diff = Date.now() / 1000 - ts;
-  if (diff < 3600) return `${Math.max(1, Math.floor(diff / 60))}m ago`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
-  return `${Math.floor(diff / 86400)}d ago`;
-}
-
-function formatDuration(sec: number): string {
-  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
-}
 
 function LinkAccountForm({ onLinked }: { onLinked: () => void }) {
   const [gameName, setGameName] = useState("");
@@ -445,15 +130,10 @@ export function MePage() {
   const [accounts, setAccounts] = useState<LinkedAccount[]>([]);
   const [matches, setMatches] = useState<PersonalMatch[]>([]);
   const [matchesLoading, setMatchesLoading] = useState(true);
+  const [matchesHasMore, setMatchesHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [syncing, setSyncing] = useState<string | null>(null);
-  const [ddragonVersion, setDdragonVersion] = useState<string | null>(null);
-
-  useEffect(() => {
-    fetch("https://ddragon.leagueoflegends.com/api/versions.json")
-      .then((r) => r.json())
-      .then((versions: string[]) => setDdragonVersion(versions[0] ?? null))
-      .catch(() => {});
-  }, []);
+  const ddragonVersion = useDdragonVersion();
 
   const load = useCallback(() => {
     fetch("/api/me/game-accounts", { credentials: "include" })
@@ -462,12 +142,27 @@ export function MePage() {
       .catch(() => {});
 
     setMatchesLoading(true);
-    fetch("/api/me/matches?limit=50", { credentials: "include" })
+    fetch(`/api/me/matches?limit=${MATCHES_PAGE_SIZE}`, { credentials: "include" })
       .then((r) => r.json())
-      .then((data) => setMatches(data.matches ?? []))
+      .then((data) => {
+        setMatches(data.matches ?? []);
+        setMatchesHasMore(Boolean(data.hasMore));
+      })
       .catch(() => {})
       .finally(() => setMatchesLoading(false));
   }, []);
+
+  const loadMoreMatches = useCallback(() => {
+    setLoadingMore(true);
+    fetch(`/api/me/matches?limit=${MATCHES_PAGE_SIZE}&offset=${matches.length}`, { credentials: "include" })
+      .then((r) => r.json())
+      .then((data) => {
+        setMatches((prev) => [...prev, ...(data.matches ?? [])]);
+        setMatchesHasMore(Boolean(data.hasMore));
+      })
+      .catch(() => {})
+      .finally(() => setLoadingMore(false));
+  }, [matches.length]);
 
   useEffect(() => {
     fetch("/api/auth/me", { credentials: "include" })
@@ -582,10 +277,31 @@ export function MePage() {
           </p>
         </div>
       ) : matches.length > 0 ? (
-        <div className="space-y-2">
-          {matches.map((m) => (
-            <MatchRow key={m.matchId} m={m} ddragonVersion={ddragonVersion} />
-          ))}
+        <div>
+          <div className="space-y-2 max-h-[560px] overflow-y-auto pr-1">
+            {matches.map((m) => (
+              <MatchHistoryRow
+                key={m.matchId}
+                match={m}
+                puuid={m.puuid}
+                detailUrl={`/api/me/matches/${m.matchId}`}
+                credentials="include"
+                ddragonVersion={ddragonVersion}
+              />
+            ))}
+          </div>
+          {matchesHasMore && (
+            <div className="flex justify-center pt-3">
+              <button
+                onClick={loadMoreMatches}
+                disabled={loadingMore}
+                className="text-[12px] px-4 py-2 rounded-lg border transition-all disabled:opacity-40"
+                style={{ background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.08)", color: "rgba(190,197,204,0.5)" }}
+              >
+                {loadingMore ? "Loading…" : "Load more"}
+              </button>
+            </div>
+          )}
         </div>
       ) : null}
     </div>

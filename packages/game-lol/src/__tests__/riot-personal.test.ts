@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { regionForPlatform, RIOT_PLATFORMS } from "../riot/client";
-import { mapPersonalMatch } from "../riot/map-match";
+import { mapMatchup, mapPersonalMatch } from "../riot/map-match";
 import type { RiotMatchDto, RiotParticipantDto, RiotTimelineDto } from "../riot/types";
 
 describe("regionForPlatform", () => {
@@ -31,8 +31,11 @@ function participant(overrides: Partial<RiotParticipantDto> = {}): RiotParticipa
   return {
     participantId: 1,
     puuid: PUUID,
+    riotIdGameName: "TrackedPlayer",
+    riotIdTagline: "EUW",
     championId: 157,
     championName: "Yasuo",
+    teamId: 100,
     teamPosition: "MIDDLE",
     individualPosition: "MIDDLE",
     win: true,
@@ -168,5 +171,30 @@ describe("mapPersonalMatch item events", () => {
   test("is empty without a timeline", () => {
     const m = mapPersonalMatch(PUUID, matchDto());
     expect(m.itemEvents).toEqual([]);
+  });
+});
+
+describe("mapMatchup", () => {
+  test("maps every participant, not just the tracked one", () => {
+    const dto = matchDto({
+      participants: [
+        participant({ puuid: "other-puuid", riotIdGameName: "Enemy", teamId: 200, win: false }),
+        participant(),
+      ],
+    });
+    const matchup = mapMatchup(dto);
+
+    expect(matchup.matchId).toBe("EUW1_1234567890");
+    expect(matchup.durationSec).toBe(1745);
+    expect(matchup.participants).toHaveLength(2);
+
+    const enemy = matchup.participants.find((p) => p.puuid === "other-puuid")!;
+    expect(enemy.gameName).toBe("Enemy");
+    expect(enemy.teamId).toBe(200);
+    expect(enemy.win).toBe(false);
+
+    const tracked = matchup.participants.find((p) => p.puuid === PUUID)!;
+    expect(tracked.teamId).toBe(100);
+    expect(tracked.items).toEqual([3031, 3036, 3072, 3340]);
   });
 });

@@ -38,6 +38,8 @@ export type {
   ProviderCapabilities,
   PersonalMatch,
   PersonalMatchProvider,
+  PersonalMatchup,
+  PersonalMatchupParticipant,
   RankedStanding,
   ResolveAccountInput,
   ResolvedAccount,

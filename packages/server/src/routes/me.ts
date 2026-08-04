@@ -5,6 +5,7 @@ import { AccountNotFoundError, registry } from "@draftgg/core";
 import { computePersonalMatchRating, type LolPersonalStats } from "@draftgg/game-lol";
 import { getUser } from "./auth";
 import { enqueue } from "../lib/queue";
+import { ensureItemEventsBackfilled, fetchMatchupData } from "../lib/match-detail";
 
 export const meRoutes = new Hono();
 
@@ -130,7 +131,7 @@ meRoutes.get("/api/me/matches", async (c) => {
   if (!user) return c.json({ error: "Login required" }, 401);
 
   const gameId = c.req.query("gameId") ?? "lol";
-  const limit = Math.min(Number(c.req.query("limit") ?? 20), 100);
+  const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 20), 1), 100);
   const offset = Math.max(Number(c.req.query("offset") ?? 0), 0);
 
   const accounts = await db
@@ -138,7 +139,7 @@ meRoutes.get("/api/me/matches", async (c) => {
     .from(schema.linkedGameAccounts)
     .where(and(eq(schema.linkedGameAccounts.userId, user.id), eq(schema.linkedGameAccounts.gameId, gameId)));
 
-  if (accounts.length === 0) return c.json({ matches: [] });
+  if (accounts.length === 0) return c.json({ matches: [], hasMore: false });
 
   const puuids = accounts.map((a) => a.puuid);
   // The build payload (items/perks) is excluded on purpose: rows load it on
@@ -167,12 +168,16 @@ meRoutes.get("/api/me/matches", async (c) => {
         : inArray(schema.personalMatches.puuid, puuids),
     )
     .orderBy(desc(schema.personalMatches.playedAt))
-    .limit(limit)
+    .limit(limit + 1)
     .offset(offset);
+
+  // limit+1 rows fetched so hasMore doesn't need a separate count query.
+  const hasMore = matches.length > limit;
+  const page = matches.slice(0, limit);
 
   const rated =
     gameId === "lol"
-      ? matches.map((m) => ({
+      ? page.map((m) => ({
           ...m,
           rating: computePersonalMatchRating({
             kills: m.kills,
@@ -184,9 +189,9 @@ meRoutes.get("/api/me/matches", async (c) => {
             stats: m.stats as unknown as LolPersonalStats,
           }),
         }))
-      : matches.map((m) => ({ ...m, rating: null }));
+      : page.map((m) => ({ ...m, rating: null }));
 
-  return c.json({ matches: rated });
+  return c.json({ matches: rated, hasMore });
 });
 
 // ── GET /api/me/matches/:matchId — build for one match, loaded on expand ──
@@ -226,24 +231,49 @@ meRoutes.get("/api/me/matches/:matchId", async (c) => {
   if (!match) return c.json({ error: "Match not found" }, 404);
 
   // Matches synced before item events existed are backfilled on first expand.
-  if (match.itemEvents.length === 0) {
-    const account = accounts.find((a) => a.puuid === match.puuid);
-    const provider = registry.getPlugin(gameId).personalProvider;
-    if (account && provider) {
-      try {
-        const fresh = await provider.fetchPersonalMatch({ puuid: match.puuid, platform: account.platform, matchId });
-        await db
-          .update(schema.personalMatches)
-          .set({ items: fresh.items, perks: fresh.perks, itemEvents: fresh.itemEvents })
-          .where(and(eq(schema.personalMatches.puuid, match.puuid), eq(schema.personalMatches.matchId, matchId)));
-        match.items = fresh.items;
-        match.perks = fresh.perks;
-        match.itemEvents = fresh.itemEvents;
-      } catch (err) {
-        console.warn(`⚠️ item events backfill failed for ${matchId}:`, err);
-      }
-    }
-  }
+  const account = accounts.find((a) => a.puuid === match.puuid);
+  const build = account
+    ? await ensureItemEventsBackfilled(gameId, match.puuid, account.platform, matchId, match)
+    : match;
 
-  return c.json({ match });
+  return c.json({ match: { ...match, ...build } });
+});
+
+// ── GET /api/me/matches/:matchId/matchup — whole match, loaded on demand ──
+meRoutes.get("/api/me/matches/:matchId/matchup", async (c) => {
+  const user = await getUser(c);
+  if (!user) return c.json({ error: "Login required" }, 401);
+
+  const matchId = c.req.param("matchId");
+  const gameId = c.req.query("gameId") ?? "lol";
+
+  const accounts = await db
+    .select({ puuid: schema.linkedGameAccounts.puuid, platform: schema.linkedGameAccounts.platform })
+    .from(schema.linkedGameAccounts)
+    .where(and(eq(schema.linkedGameAccounts.userId, user.id), eq(schema.linkedGameAccounts.gameId, gameId)));
+
+  const puuids = accounts.map((a) => a.puuid);
+  if (puuids.length === 0) return c.json({ error: "Match not found" }, 404);
+
+  // Ownership check: only matches actually tracked for one of the caller's
+  // linked accounts may trigger a live Riot fetch here.
+  const [owned] = await db
+    .select({ puuid: schema.personalMatches.puuid })
+    .from(schema.personalMatches)
+    .where(
+      and(
+        eq(schema.personalMatches.matchId, matchId),
+        puuids.length === 1
+          ? eq(schema.personalMatches.puuid, puuids[0])
+          : inArray(schema.personalMatches.puuid, puuids),
+      ),
+    )
+    .limit(1);
+  if (!owned) return c.json({ error: "Match not found" }, 404);
+
+  const account = accounts.find((a) => a.puuid === owned.puuid)!;
+  const matchup = await fetchMatchupData(gameId, account.platform, matchId);
+  if (!matchup) return c.json({ error: "Matchup not available" }, 503);
+
+  return c.json({ matchup });
 });

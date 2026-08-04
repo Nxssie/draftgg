@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { PersonalMatch } from "@draftgg/core";
+import type { PersonalMatch, PersonalMatchup } from "@draftgg/core";
 import type { RiotMatchDto, RiotTimelineDto } from "./types";
 
 /**
@@ -93,5 +93,30 @@ export function mapPersonalMatch(puuid: string, match: RiotMatchDto, timeline?: 
       })),
     },
     stats,
+  };
+}
+
+/**
+ * Maps a match-v5 payload to a lightweight summary of all 10 participants —
+ * the "whole matchup" view. Unlike mapPersonalMatch this is never stored:
+ * it's fetched live from Riot only when a match's Matchup tab is opened.
+ */
+export function mapMatchup(match: RiotMatchDto): PersonalMatchup {
+  return {
+    matchId: match.metadata.matchId,
+    durationSec: match.info.gameDuration,
+    participants: match.info.participants.map((p) => ({
+      puuid: p.puuid,
+      gameName: p.riotIdGameName,
+      tagLine: p.riotIdTagline,
+      championName: p.championName,
+      teamId: p.teamId,
+      role: p.teamPosition || p.individualPosition || "",
+      win: p.win,
+      kills: p.kills,
+      deaths: p.deaths,
+      assists: p.assists,
+      items: [p.item0, p.item1, p.item2, p.item3, p.item4, p.item5, p.item6].filter((id) => id > 0),
+    })),
   };
 }

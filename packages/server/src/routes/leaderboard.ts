@@ -2,10 +2,60 @@ import { Hono } from "hono";
 import { db, schema } from "@draftgg/db";
 import { eq, and, desc, gte } from "drizzle-orm";
 import { registry } from "@draftgg/core";
+import { computePersonalMatchRating, type LolPersonalStats } from "@draftgg/game-lol";
 import { enqueue } from "../lib/queue";
 import { forceUpdateRemainingSec, tryTriggerForceUpdate } from "../lib/force-update-limit";
+import { ensureItemEventsBackfilled, fetchMatchupData } from "../lib/match-detail";
 
 export const leaderboardRoutes = new Hono();
+
+const MATCHES_PAGE_SIZE = 20;
+const MATCHES_PAGE_MAX = 100;
+
+// Fetches one page of a player's match history (all queues, recent-first),
+// each row rated the same way as /api/me/matches. Fetches limit+1 rows so
+// the caller can tell whether another page exists without a count query.
+async function fetchMatchesPage(gameId: string, puuid: string, limit: number, offset: number) {
+  const rows = await db
+    .select({
+      matchId: schema.personalMatches.matchId,
+      playedAt: schema.personalMatches.playedAt,
+      durationSec: schema.personalMatches.durationSec,
+      patch: schema.personalMatches.patch,
+      queueId: schema.personalMatches.queueId,
+      championName: schema.personalMatches.championName,
+      role: schema.personalMatches.role,
+      win: schema.personalMatches.win,
+      kills: schema.personalMatches.kills,
+      deaths: schema.personalMatches.deaths,
+      assists: schema.personalMatches.assists,
+      stats: schema.personalMatches.stats,
+    })
+    .from(schema.personalMatches)
+    .where(eq(schema.personalMatches.puuid, puuid))
+    .orderBy(desc(schema.personalMatches.playedAt))
+    .limit(limit + 1)
+    .offset(offset);
+
+  const page = rows.slice(0, limit);
+  const rated =
+    gameId === "lol"
+      ? page.map((m) => ({
+          ...m,
+          rating: computePersonalMatchRating({
+            kills: m.kills,
+            deaths: m.deaths,
+            assists: m.assists,
+            durationSec: m.durationSec,
+            role: m.role,
+            win: m.win,
+            stats: m.stats as unknown as LolPersonalStats,
+          }),
+        }))
+      : page.map((m) => ({ ...m, rating: null }));
+
+  return { matches: rated, hasMore: rows.length > limit };
+}
 
 // ── GET /api/leaderboards/ranked — per-queue ranked ladder ─
 // Public, like the fantasy leaderboard: users who linked a game account,
@@ -187,24 +237,7 @@ leaderboardRoutes.get("/api/leaderboards/ranked/players/:puuid", async (c) => {
     .orderBy(schema.rankedLpHistory.snapshotAt)
     .limit(1000);
 
-  const matches = await db
-    .select({
-      matchId: schema.personalMatches.matchId,
-      playedAt: schema.personalMatches.playedAt,
-      durationSec: schema.personalMatches.durationSec,
-      patch: schema.personalMatches.patch,
-      queueId: schema.personalMatches.queueId,
-      championName: schema.personalMatches.championName,
-      role: schema.personalMatches.role,
-      win: schema.personalMatches.win,
-      kills: schema.personalMatches.kills,
-      deaths: schema.personalMatches.deaths,
-      assists: schema.personalMatches.assists,
-    })
-    .from(schema.personalMatches)
-    .where(eq(schema.personalMatches.puuid, puuid))
-    .orderBy(desc(schema.personalMatches.playedAt))
-    .limit(20);
+  const { matches, hasMore: matchesHasMore } = await fetchMatchesPage(gameId, puuid, MATCHES_PAGE_SIZE, 0);
 
   // Ranked-only, chronological W/L for the win-rate evolution chart — a
   // separate query from `matches` (which stays recent-first, all queues, for
@@ -244,11 +277,83 @@ leaderboardRoutes.get("/api/leaderboards/ranked/players/:puuid", async (c) => {
     standing: standing ?? null,
     history,
     matches,
+    matchesHasMore,
     rankedMatches: rankedMatchRows,
     // Seconds until the next manual sync may run (0 = ready now); the detail
     // page uses it to disable its Sync button across reloads.
     forceUpdateWaitSec: forceUpdateRemainingSec(puuid),
   });
+});
+
+// ── GET /api/leaderboards/ranked/players/:puuid/matches — match history page ─
+// "Load more" beyond the first page returned by the detail route above.
+// Public, like the detail route.
+leaderboardRoutes.get("/api/leaderboards/ranked/players/:puuid/matches", async (c) => {
+  const { puuid } = c.req.param();
+  const gameId = c.req.query("gameId") ?? "lol";
+  const limit = Math.min(Math.max(Number(c.req.query("limit") ?? MATCHES_PAGE_SIZE), 1), MATCHES_PAGE_MAX);
+  const offset = Math.max(Number(c.req.query("offset") ?? 0), 0);
+
+  const { matches, hasMore } = await fetchMatchesPage(gameId, puuid, limit, offset);
+  return c.json({ matches, hasMore });
+});
+
+// ── GET /api/leaderboards/ranked/players/:puuid/matches/:matchId — build ──
+// Items/runes/purchase timeline for one match. Public, like the rest of this
+// player's data; backfills item events live on first request (see lib).
+leaderboardRoutes.get("/api/leaderboards/ranked/players/:puuid/matches/:matchId", async (c) => {
+  const { puuid, matchId } = c.req.param();
+  const gameId = c.req.query("gameId") ?? "lol";
+
+  const [match] = await db
+    .select({
+      items: schema.personalMatches.items,
+      perks: schema.personalMatches.perks,
+      itemEvents: schema.personalMatches.itemEvents,
+    })
+    .from(schema.personalMatches)
+    .where(and(eq(schema.personalMatches.puuid, puuid), eq(schema.personalMatches.matchId, matchId)))
+    .limit(1);
+  if (!match) return c.json({ error: "Match not found" }, 404);
+
+  const [account] = await db
+    .select({ platform: schema.linkedGameAccounts.platform })
+    .from(schema.linkedGameAccounts)
+    .where(and(eq(schema.linkedGameAccounts.puuid, puuid), eq(schema.linkedGameAccounts.gameId, gameId)))
+    .limit(1);
+
+  const build = account
+    ? await ensureItemEventsBackfilled(gameId, puuid, account.platform, matchId, match)
+    : match;
+
+  return c.json({ match: build });
+});
+
+// ── GET /api/leaderboards/ranked/players/:puuid/matches/:matchId/matchup ──
+// The whole match (all 10 participants), fetched live from Riot on demand.
+// Public, like the rest of this player's data.
+leaderboardRoutes.get("/api/leaderboards/ranked/players/:puuid/matches/:matchId/matchup", async (c) => {
+  const { puuid, matchId } = c.req.param();
+  const gameId = c.req.query("gameId") ?? "lol";
+
+  const [owned] = await db
+    .select({ puuid: schema.personalMatches.puuid })
+    .from(schema.personalMatches)
+    .where(and(eq(schema.personalMatches.puuid, puuid), eq(schema.personalMatches.matchId, matchId)))
+    .limit(1);
+  if (!owned) return c.json({ error: "Match not found" }, 404);
+
+  const [account] = await db
+    .select({ platform: schema.linkedGameAccounts.platform })
+    .from(schema.linkedGameAccounts)
+    .where(and(eq(schema.linkedGameAccounts.puuid, puuid), eq(schema.linkedGameAccounts.gameId, gameId)))
+    .limit(1);
+  if (!account) return c.json({ error: "Matchup not available" }, 503);
+
+  const matchup = await fetchMatchupData(gameId, account.platform, matchId);
+  if (!matchup) return c.json({ error: "Matchup not available" }, 503);
+
+  return c.json({ matchup });
 });
 
 // ── POST /api/leaderboards/ranked/players/:puuid/update — force sync ──
