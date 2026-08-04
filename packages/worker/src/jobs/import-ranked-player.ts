@@ -73,9 +73,12 @@ export async function importRankedPlayer(input: {
       gameName: resolved.gameName,
       tagLine: resolved.tagLine,
       puuid: resolved.puuid,
-      // Not null on purpose: ghosts must not trigger the 30-day match
-      // backfill on their first personal.sync — imports are about standings.
-      lastSyncAt: Math.floor(Date.now() / 1000),
+      // null = never synced: the next periodic personal.sync (within 15 min)
+      // runs the normal 30-day match backfill, same as a freshly linked
+      // account. A non-null value here would permanently limit that sync's
+      // window to a few minutes after import, so the ghost never gets any
+      // match history.
+      lastSyncAt: null,
     });
   }
 
