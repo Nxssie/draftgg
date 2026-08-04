@@ -1,11 +1,79 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
 
+@custom-variant dark (&:is(.dark *));
+
+/* ===========================================================================
+ * 1 — PALETTE.  The raw DraftGG identity: opaque base colors, written as the
+ * exact literals that were already inline across the app. They exist so the
+ * long tail of one-off alphas has something to hang a /α modifier on.
+ * ======================================================================== */
 :root {
-  --c-primary: #d5b9cc;
-  --c-secondary: #bfd0ca;
-  --c-text-1: #d2d5d8;
-  --c-text-2: #bec5cc;
-  --c-cream: #f2f1ec;
+  --dg-ink:      #08080f; /* page background                             */
+  --dg-shell:    #0c0d0e; /* modal shell base (rendered at .95)          */
+
+  --dg-text-1:   #d2d5d8; /* primary text                           40x  */
+  --dg-text-2:   #bec5cc; /* muted-text base                        12x  */
+  --dg-cream:    #f2f1ec; /* highest emphasis                        7x  */
+  --dg-pink:     #d5b9cc; /* brand accent                           31x  */
+  --dg-green:    #bfd0ca; /* brand secondary                        24x  */
+
+  --dg-danger:    #d57878; /* == rgba(213,120,120) — structural role     */
+  --dg-danger-fg: #e0a0a0;
+  --dg-win:       #4ade80; --dg-win-fg:  #86efac; /* match outcome only */
+  --dg-loss:      #f87171; --dg-loss-fg: #fca5a5;
+  --dg-gold:      #e3c565; /* charts + podium                            */
+
+  /* ===========================================================================
+   * 2 — SEMANTIC ROLES. Literal rgba(), not color-mix(), so `bg-surface`
+   * emits exactly the bytes that were inline before. Promotion rule: a name
+   * only if a value has >=13 uses AND a distinct role — otherwise use /α.
+   * ======================================================================== */
+
+  /* shadcn contract --------------------------------------------------- */
+  --background: var(--dg-ink);              --foreground: var(--dg-text-1);
+  --card:       rgba(255,255,255,0.02);     --card-foreground: var(--dg-text-1);
+  --popover:    rgba(12,13,14,0.95);        --popover-foreground: var(--dg-text-1);
+  --primary:    var(--dg-pink);             --primary-foreground: var(--dg-ink);
+  --secondary:  var(--dg-green);            --secondary-foreground: var(--dg-ink);
+  --muted:      rgba(255,255,255,0.03);     --muted-foreground: rgba(190,197,204,0.35);
+  --accent:     rgba(255,255,255,0.05);     --accent-foreground: var(--dg-text-1);
+  --destructive: var(--dg-danger);          --destructive-foreground: var(--dg-danger-fg);
+  /* the genuine duplicate red (LeaguesPage/LeaderboardPage inline error text)
+   * — scheduled for deletion; migrate call sites to --destructive-foreground
+   * as each page is touched, do not adopt it anywhere new. */
+  --destructive-text-legacy: rgba(255,120,120,0.8);
+  --border: rgba(255,255,255,0.055);
+  --input:  rgba(255,255,255,0.07);
+  --ring:   rgba(213,185,204,0.45);
+
+  /* surfaces (white scrim) --------------------------------------------- */
+  --surface:        rgba(255,255,255,0.02);  /* 40x cards, rows, panels   */
+  --surface-sunken:  rgba(255,255,255,0.015); /* 1x leaderboard table     */
+  --surface-raised: rgba(255,255,255,0.03);  /* 19x inputs, inner tiles   */
+  --surface-hover:  rgba(255,255,255,0.05);  /* = --accent                */
+
+  /* rules / hairlines --------------------------------------------------- */
+  --line:        rgba(255,255,255,0.055); /* 36x card + header rule       */
+  --line-subtle: rgba(255,255,255,0.04);  /* table row divider            */
+  --line-strong: rgba(255,255,255,0.08);  /* 10x inactive control         */
+
+  /* foreground ladder (muted family) ------------------------------------ */
+  --fg-label:  rgba(190,197,204,0.4);   /* 17x form labels                */
+  --fg-muted:  rgba(190,197,204,0.35);  /* 19x inactive control text      */
+  --fg-subtle: rgba(190,197,204,0.3);   /* 37x meta line under a title    */
+  --fg-faint:  rgba(190,197,204,0.28);  /* 23x eyebrow, column header     */
+  --fg-ghost:  rgba(190,197,204,0.25);  /* 13x decorative icon            */
+  --fg-glyph:  rgba(210,213,216,0.25);  /* 6x the "#", "/", "–" glyphs    */
+
+  /* tint/line pairs — the button + chip idiom --------------------------- */
+  --primary-tint:      rgba(213,185,204,0.08); --primary-line:      rgba(213,185,204,0.2);
+  --secondary-tint:    rgba(191,208,202,0.08); --secondary-line:    rgba(191,208,202,0.2);
+  --secondary-tint-strong: rgba(191,208,202,0.1); --secondary-line-strong: rgba(191,208,202,0.25);
+  --destructive-tint:  rgba(213,120,120,0.08); --destructive-line:  rgba(213,120,120,0.25);
+
+  --radius: 0.5rem; /* 8px — pinned so the derived scale == Tailwind defaults */
 }
 
 body {
@@ -35,4 +103,91 @@ body {
 }
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(210, 213, 216, 0.25);
+}
+
+/* ===========================================================================
+ * 3 — THEME. Exposes the semantic roles above as Tailwind utilities. No
+ * .dark block: the app never toggles a .dark class, so the values live
+ * directly in :root instead of behind a variant nobody triggers.
+ * ======================================================================== */
+@theme inline {
+  --color-background: var(--background);      --color-foreground: var(--foreground);
+  --color-card: var(--card);                  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);            --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);            --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);        --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);                --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);              --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);    --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-text-legacy: var(--destructive-text-legacy);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-surface: var(--surface);
+  --color-surface-sunken: var(--surface-sunken);
+  --color-surface-raised: var(--surface-raised);
+  --color-surface-hover: var(--surface-hover);
+  --color-line: var(--line);
+  --color-line-subtle: var(--line-subtle);
+  --color-line-strong: var(--line-strong);
+  --color-fg-label: var(--fg-label);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-subtle: var(--fg-subtle);
+  --color-fg-faint: var(--fg-faint);
+  --color-fg-ghost: var(--fg-ghost);
+  --color-fg-glyph: var(--fg-glyph);
+  --color-primary-tint: var(--primary-tint);          --color-primary-line: var(--primary-line);
+  --color-secondary-tint: var(--secondary-tint);      --color-secondary-line: var(--secondary-line);
+  --color-secondary-tint-strong: var(--secondary-tint-strong);
+  --color-secondary-line-strong: var(--secondary-line-strong);
+  --color-destructive-tint: var(--destructive-tint); --color-destructive-line: var(--destructive-line);
+
+  --color-ink: var(--dg-ink);
+  --color-pink: var(--dg-pink);
+  --color-green: var(--dg-green);
+  --color-cream: var(--dg-cream);
+  --color-text-1: var(--dg-text-1);
+  --color-text-2: var(--dg-text-2);
+  --color-win: var(--dg-win);     --color-win-fg: var(--dg-win-fg);
+  --color-loss: var(--dg-loss);   --color-loss-fg: var(--dg-loss-fg);
+  --color-gold: var(--dg-gold);
+
+  /* type scale — arbitrary px, named. Deliberately no paired
+   * --text-*--line-height: that would emit line-height too and re-flow
+   * every one of the 200+ elements that currently inherit it. */
+  --text-eyebrow: 10px; /* 44x uppercase labels, column headers */
+  --text-label:   11px; /* 43x secondary meta line, chip text   */
+  --text-meta:    12px; /* 43x tertiary meta, small buttons     */
+  --text-ui:      13px; /* 63x default body + control size      */
+  --text-item:    14px; /*  9x list-item primary label           */
+  --text-lead:    15px; /*  3x nav brand                          */
+
+  --tracking-eyebrow:    0.18em; /* 15x */
+  --tracking-eyebrow-sm: 0.15em; /*  9x */
+  --tracking-eyebrow-xs: 0.14em; /*  6x */
+
+  /* radius — pinned to exact px, not derived from a multiplier, so
+   * existing rounded-lg/xl/2xl call sites land unchanged. */
+  --radius-sm:  4px;
+  --radius-md:  6px;
+  --radius-lg:  8px;
+  --radius-xl:  12px;
+  --radius-2xl: 16px;
+}
+
+@utility eyebrow {
+  font-size: var(--text-eyebrow);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-eyebrow);
+  color: var(--fg-faint);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
 }
