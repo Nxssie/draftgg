@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import type { MouseEvent } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { TierBadge, TIER_COLORS } from "../components/TierBadge";
-import { ArrowClockwiseIcon } from "../components/icons";
+import { ArrowClockwiseIcon, CollapseIcon, ExpandIcon } from "../components/icons";
 import { MatchHistoryRow, QUEUE_FILTER_OPTIONS, type MatchHistoryMatch, type QueueFilter } from "../components/MatchHistoryRow";
 import { useDdragonVersion } from "../components/RiotIcons";
 import { formatRelative } from "./RankedPage";
@@ -184,7 +184,7 @@ function LpChart({ points, days, now }: { points: HistoryPoint[]; days: Days; no
 
       {hoverPoint && (
         <div
-          className="absolute z-10 pointer-events-none -translate-x-1/2 -translate-y-[calc(100%+12px)] rounded-lg border px-3 py-2"
+          className="absolute z-10 pointer-events-none -translate-x-1/2 -translate-y-[calc(100%+14px)] whitespace-nowrap rounded-lg border px-4 py-3"
           style={{
             left: `${clamp((x(hoverPoint.snapshotAt) / W) * 100, 16, 84)}%`,
             top: `${(y(positions[hover]) / H) * 100}%`,
@@ -193,16 +193,18 @@ function LpChart({ points, days, now }: { points: HistoryPoint[]; days: Days; no
             boxShadow: "0 8px 24px rgba(0,0,0,0.45)",
           }}
         >
-          <p className="text-[10px] font-mono leading-none" style={{ color: "rgba(190,197,204,0.4)" }}>
+          <p className="text-[10px] font-mono uppercase tracking-wide leading-none" style={{ color: "rgba(190,197,204,0.4)" }}>
             {fmtDate(hoverPoint.snapshotAt)}
           </p>
-          <p className="text-[12px] font-semibold leading-none mt-1.5" style={{ color: tierColor(hoverPoint.tier) }}>
-            {hoverPoint.tier} {hoverPoint.rank}
-          </p>
-          <p className="text-[12px] font-mono leading-none mt-1" style={{ color: "#e3c565" }}>
-            {hoverPoint.leaguePoints} LP
-          </p>
-          <p className="text-[10px] font-mono leading-none mt-1" style={{ color: "rgba(190,197,204,0.4)" }}>
+          <div className="flex items-baseline gap-2 mt-2">
+            <span className="text-[14px] font-semibold leading-none" style={{ color: tierColor(hoverPoint.tier) }}>
+              {hoverPoint.tier} {hoverPoint.rank}
+            </span>
+            <span className="text-[13px] font-mono leading-none" style={{ color: "#e3c565" }}>
+              {hoverPoint.leaguePoints} LP
+            </span>
+          </div>
+          <p className="text-[11px] font-mono leading-none mt-1.5" style={{ color: "rgba(190,197,204,0.4)" }}>
             {hoverPoint.wins}W – {hoverPoint.losses}L
           </p>
         </div>
@@ -296,7 +298,7 @@ function WinLossChart({ results, days, now }: { results: RankedResult[]; days: D
 
       {hoverMatch && hover !== null && (
         <div
-          className="absolute z-10 pointer-events-none -translate-x-1/2 -translate-y-[calc(100%+12px)] rounded-lg border px-3 py-2"
+          className="absolute z-10 pointer-events-none -translate-x-1/2 -translate-y-[calc(100%+14px)] whitespace-nowrap rounded-lg border px-4 py-3"
           style={{
             left: `${clamp((x(hoverMatch.playedAt) / W) * 100, 16, 84)}%`,
             top: `${(y(rollingWinrate[hover]) / H) * 100}%`,
@@ -305,15 +307,20 @@ function WinLossChart({ results, days, now }: { results: RankedResult[]; days: D
             boxShadow: "0 8px 24px rgba(0,0,0,0.45)",
           }}
         >
-          <p className="text-[10px] font-mono leading-none" style={{ color: "rgba(190,197,204,0.4)" }}>
+          <p className="text-[10px] font-mono uppercase tracking-wide leading-none" style={{ color: "rgba(190,197,204,0.4)" }}>
             {fmtDate(hoverMatch.playedAt)}
           </p>
-          <p className="text-[12px] font-semibold leading-none mt-1.5"
-            style={{ color: hoverMatch.win ? "#bfd0ca" : "#e0a0a0" }}>
-            {hoverMatch.win ? "Win" : "Loss"}
-          </p>
-          <p className="text-[10px] font-mono leading-none mt-1" style={{ color: "rgba(190,197,204,0.4)" }}>
-            {Math.round(rollingWinrate[hover])}% last {Math.min(ROLL_WINDOW, hover + 1)}
+          <div className="flex items-baseline gap-2 mt-2">
+            <span className="text-[14px] font-semibold leading-none"
+              style={{ color: hoverMatch.win ? "#bfd0ca" : "#e0a0a0" }}>
+              {hoverMatch.win ? "Win" : "Loss"}
+            </span>
+            <span className="text-[13px] font-mono leading-none" style={{ color: "#d5b9cc" }}>
+              {Math.round(rollingWinrate[hover])}%
+            </span>
+          </div>
+          <p className="text-[11px] font-mono leading-none mt-1.5" style={{ color: "rgba(190,197,204,0.4)" }}>
+            last {Math.min(ROLL_WINDOW, hover + 1)} games
           </p>
         </div>
       )}
@@ -325,7 +332,7 @@ export function PlayerDetailPage() {
   const { puuid } = useParams<{ puuid: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const [queue, setQueue] = useState<string | null>(searchParams.get("queue"));
-  const [days, setDays] = useState<Days>(30);
+  const [days, setDays] = useState<Days>(7);
   const [data, setData] = useState<PlayerData | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
@@ -335,6 +342,9 @@ export function PlayerDetailPage() {
   const [matchesHasMore, setMatchesHasMore] = useState(false);
   const [loadingMoreMatches, setLoadingMoreMatches] = useState(false);
   const [matchQueueFilter, setMatchQueueFilter] = useState<QueueFilter>("all");
+  // Which chart (if any) the user has expanded to full width; the other
+  // stays at its default half-width and simply wraps to the next row.
+  const [expandedChart, setExpandedChart] = useState<"ladder" | "winrate" | null>(null);
   const ddragonVersion = useDdragonVersion();
 
   const playerUrl = (p: string, q: string | null) =>
@@ -582,18 +592,12 @@ export function PlayerDetailPage() {
         )}
       </div>
 
-      {/* LP evolution */}
-      <div className="rounded-2xl border p-5"
-        style={{ background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.055)" }}>
-        <div className="flex items-center justify-between gap-4 mb-4">
-          <div>
-            <p className="text-[10px] uppercase tracking-[0.18em]" style={{ color: "rgba(190,197,204,0.28)" }}>
-              Ladder Evolution
-            </p>
-            <p className="text-[11px] mt-1" style={{ color: "rgba(190,197,204,0.3)" }}>
-              {queueLabel || data.queue} · tier/division position over time — LP pace is the slope inside each division
-            </p>
-          </div>
+      {/* LP + win-rate evolution — one shared time-range selector for both cards */}
+      <div className="space-y-4">
+        <div className="flex items-center justify-between gap-4">
+          <p className="text-[10px] uppercase tracking-[0.18em]" style={{ color: "rgba(190,197,204,0.28)" }}>
+            Performance Evolution
+          </p>
           <div className="flex items-center gap-1.5 shrink-0">
             {DAY_OPTIONS.map((d) => (
               <button
@@ -612,44 +616,79 @@ export function PlayerDetailPage() {
           </div>
         </div>
 
-        {points.length >= 2 ? (
-          <LpChart points={points} days={days} now={now} />
-        ) : (
-          <div className="h-[220px] flex flex-col items-center justify-center text-center">
-            <p className="text-[12px]" style={{ color: "rgba(190,197,204,0.35)" }}>
-              Not enough history yet
-            </p>
-            <p className="text-[11px] mt-1 max-w-sm" style={{ color: "rgba(190,197,204,0.25)" }}>
-              LP snapshots are recorded daily — check back after a few days of games.
-            </p>
-          </div>
-        )}
-      </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+          {/* LP evolution */}
+          <div className={`rounded-2xl border p-5 ${expandedChart === "ladder" ? "lg:col-span-2" : ""}`}
+            style={{ background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.055)" }}>
+            <div className="flex items-center justify-between gap-4 mb-4">
+              <div>
+                <p className="text-[10px] uppercase tracking-[0.18em]" style={{ color: "rgba(190,197,204,0.28)" }}>
+                  Ladder Evolution
+                </p>
+                <p className="text-[11px] mt-1" style={{ color: "rgba(190,197,204,0.3)" }}>
+                  {queueLabel || data.queue} · tier/division position over time — LP pace is the slope inside each division
+                </p>
+              </div>
+              <button
+                onClick={() => setExpandedChart(expandedChart === "ladder" ? null : "ladder")}
+                title={expandedChart === "ladder" ? "Collapse" : "Expand"}
+                className="w-8 h-8 rounded-lg border flex items-center justify-center transition-all shrink-0"
+                style={{ background: "transparent", borderColor: "rgba(255,255,255,0.06)", color: "rgba(190,197,204,0.35)" }}
+              >
+                {expandedChart === "ladder" ? <CollapseIcon className="w-4 h-4" /> : <ExpandIcon className="w-4 h-4" />}
+              </button>
+            </div>
 
-      {/* Win rate evolution */}
-      <div className="rounded-2xl border p-5"
-        style={{ background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.055)" }}>
-        <div className="mb-4">
-          <p className="text-[10px] uppercase tracking-[0.18em]" style={{ color: "rgba(190,197,204,0.28)" }}>
-            Win Rate
-          </p>
-          <p className="text-[11px] mt-1" style={{ color: "rgba(190,197,204,0.3)" }}>
-            {queueLabel || data.queue} · per-match result over time, line is rolling winrate over the last {ROLL_WINDOW}
-          </p>
+            {points.length >= 2 ? (
+              <LpChart points={points} days={days} now={now} />
+            ) : (
+              <div className="h-[220px] flex flex-col items-center justify-center text-center">
+                <p className="text-[12px]" style={{ color: "rgba(190,197,204,0.35)" }}>
+                  Not enough history yet
+                </p>
+                <p className="text-[11px] mt-1 max-w-sm" style={{ color: "rgba(190,197,204,0.25)" }}>
+                  LP snapshots are recorded daily — check back after a few days of games.
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Win rate evolution */}
+          <div className={`rounded-2xl border p-5 ${expandedChart === "winrate" ? "lg:col-span-2" : ""}`}
+            style={{ background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.055)" }}>
+            <div className="flex items-center justify-between gap-4 mb-4">
+              <div>
+                <p className="text-[10px] uppercase tracking-[0.18em]" style={{ color: "rgba(190,197,204,0.28)" }}>
+                  Win Rate
+                </p>
+                <p className="text-[11px] mt-1" style={{ color: "rgba(190,197,204,0.3)" }}>
+                  {queueLabel || data.queue} · per-match result over time, line is rolling winrate over the last {ROLL_WINDOW}
+                </p>
+              </div>
+              <button
+                onClick={() => setExpandedChart(expandedChart === "winrate" ? null : "winrate")}
+                title={expandedChart === "winrate" ? "Collapse" : "Expand"}
+                className="w-8 h-8 rounded-lg border flex items-center justify-center transition-all shrink-0"
+                style={{ background: "transparent", borderColor: "rgba(255,255,255,0.06)", color: "rgba(190,197,204,0.35)" }}
+              >
+                {expandedChart === "winrate" ? <CollapseIcon className="w-4 h-4" /> : <ExpandIcon className="w-4 h-4" />}
+              </button>
+            </div>
+
+            {rankedResults.length >= 2 ? (
+              <WinLossChart results={rankedResults} days={days} now={now} />
+            ) : (
+              <div className="h-[170px] flex flex-col items-center justify-center text-center">
+                <p className="text-[12px]" style={{ color: "rgba(190,197,204,0.35)" }}>
+                  Not enough history yet
+                </p>
+                <p className="text-[11px] mt-1 max-w-sm" style={{ color: "rgba(190,197,204,0.25)" }}>
+                  Matches are recorded on each sync — check back after a few games in this queue.
+                </p>
+              </div>
+            )}
+          </div>
         </div>
-
-        {rankedResults.length >= 2 ? (
-          <WinLossChart results={rankedResults} days={days} now={now} />
-        ) : (
-          <div className="h-[170px] flex flex-col items-center justify-center text-center">
-            <p className="text-[12px]" style={{ color: "rgba(190,197,204,0.35)" }}>
-              Not enough history yet
-            </p>
-            <p className="text-[11px] mt-1 max-w-sm" style={{ color: "rgba(190,197,204,0.25)" }}>
-              Matches are recorded on each sync — check back after a few games in this queue.
-            </p>
-          </div>
-        )}
       </div>
 
       {/* Match history */}

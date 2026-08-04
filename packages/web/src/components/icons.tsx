@@ -18,3 +18,22 @@ export function ArrowClockwiseIcon(props: SVGProps<SVGSVGElement>) {
     </svg>
   );
 }
+
+// Corner-bracket fullscreen toggle — outward brackets to expand, inward to collapse.
+export function ExpandIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <path d="M9 3H3v6M15 3h6v6M9 21H3v-6M15 21h6v-6" />
+    </svg>
+  );
+}
+
+export function CollapseIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <path d="M3 9h6V3M21 9h-6V3M3 15h6v6M21 15h-6v6" />
+    </svg>
+  );
+}
