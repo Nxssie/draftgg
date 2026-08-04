@@ -1,4 +1,4 @@
-import type { GamePlugin, StatsProvider } from "@draftgg/core";
+import type { GamePlugin, PersonalMatchProvider, StatsProvider } from "@draftgg/core";
 import { scorePlayerMatch } from "@draftgg/core";
 import { lolStatsSchema } from "./stats-schema";
 import { lolRosterShape } from "./roster-shape";
@@ -6,6 +6,8 @@ import { lolDefaultRuleSet } from "./rule-set";
 import { LeaguepediaProvider } from "./providers/leaguepedia";
 import { LolEsportsUnofficialProvider } from "./providers/lolesports";
 import { GridProvider } from "./providers/grid";
+import { RiotPersonalProvider } from "./riot/personal-provider";
+import { LOL_RANKED_QUEUES, LOL_RANKED_QUEUE_MATCH_IDS, rankedSortScore } from "./riot/ranked";
 
 /**
  * DraftGG — League of Legends game plugin.
@@ -32,6 +34,16 @@ function createProviders(): StatsProvider[] {
   return providers;
 }
 
+/** Solo queue tracking is only available with a Riot API key configured. */
+function createPersonalProvider(): PersonalMatchProvider | undefined {
+  const apiKey = process.env.RIOT_API_KEY;
+  if (!apiKey) {
+    console.warn("⚠️ RIOT_API_KEY not set — personal match tracking disabled");
+    return undefined;
+  }
+  return new RiotPersonalProvider(apiKey);
+}
+
 export const lolPlugin: GamePlugin = {
   gameId: "lol",
   slug: "lol",
@@ -40,6 +52,10 @@ export const lolPlugin: GamePlugin = {
   ruleSet: lolDefaultRuleSet,
   statsSchema: lolStatsSchema,
   providers: createProviders(),
+  personalProvider: createPersonalProvider(),
+  rankedQueues: LOL_RANKED_QUEUES,
+  rankedSortScore,
+  rankedQueueMatchIds: LOL_RANKED_QUEUE_MATCH_IDS,
 
   score(stats: Record<string, unknown>, ctx?: { isCaptain: boolean }): number {
     const validated = this.validateStats(stats);

@@ -1,0 +1,97 @@
+import { z } from "zod";
+import type { PersonalMatch } from "@draftgg/core";
+import type { RiotMatchDto, RiotTimelineDto } from "./types";
+
+/**
+ * Extra per-match stats kept in personal_matches.stats beyond the top-level
+ * columns. Lenient like the pro schema: a bad payload degrades to zeros
+ * instead of killing ingestion.
+ */
+export const lolPersonalStatsSchema = z.object({
+  cs: z.number().min(0).default(0),
+  champLevel: z.number().min(0).default(0),
+  visionScore: z.number().min(0).default(0),
+  goldEarned: z.number().min(0).default(0),
+  damageDealtToChampions: z.number().min(0).default(0),
+  wardsPlaced: z.number().min(0).default(0),
+  wardsKilled: z.number().min(0).default(0),
+  largestMultiKill: z.number().min(0).default(0),
+});
+
+export type LolPersonalStats = z.infer<typeof lolPersonalStatsSchema>;
+
+/**
+ * Extracts the participant's item purchases from the timeline, in chronological
+ * order. An ITEM_UNDO reverts the latest matching purchase, so refunded items
+ * never surface as bought.
+ */
+function mapItemEvents(participantId: number, timeline?: RiotTimelineDto): { t: number; itemId: number }[] {
+  if (!timeline) return [];
+  const events = timeline.info.frames
+    .flatMap((f) => f.events)
+    .filter((e) => e.participantId === participantId)
+    .sort((a, b) => a.timestamp - b.timestamp);
+
+  const purchases: { t: number; itemId: number }[] = [];
+  for (const e of events) {
+    if (e.type === "ITEM_PURCHASED" && e.itemId) {
+      purchases.push({ t: Math.floor(e.timestamp / 1000), itemId: e.itemId });
+    } else if (e.type === "ITEM_UNDO" && e.beforeId) {
+      const idx = purchases.findLastIndex((p) => p.itemId === e.beforeId);
+      if (idx >= 0) purchases.splice(idx, 1);
+    }
+  }
+  return purchases;
+}
+
+/** Maps a match-v5 payload to the personal match of one participant. Pure. */
+export function mapPersonalMatch(puuid: string, match: RiotMatchDto, timeline?: RiotTimelineDto): PersonalMatch {
+  const info = match.info;
+  const p = info.participants.find((participant) => participant.puuid === puuid);
+  if (!p) {
+    throw new Error(`puuid ${puuid} is not a participant of match ${match.metadata.matchId}`);
+  }
+
+  const parsed = lolPersonalStatsSchema.safeParse({
+    cs: (p.totalMinionsKilled ?? 0) + (p.neutralMinionsKilled ?? 0),
+    champLevel: p.champLevel,
+    visionScore: p.visionScore,
+    goldEarned: p.goldEarned,
+    damageDealtToChampions: p.totalDamageDealtToChampions,
+    wardsPlaced: p.wardsPlaced,
+    wardsKilled: p.wardsKilled,
+    largestMultiKill: p.largestMultiKill,
+  });
+  if (!parsed.success) {
+    console.warn("⚠️ LoL personal stats validation failed:", parsed.error.message);
+  }
+  const stats = parsed.success ? parsed.data : lolPersonalStatsSchema.parse({});
+
+  return {
+    matchId: match.metadata.matchId,
+    puuid,
+    playedAt: Math.floor(
+      (info.gameEndTimestamp ?? info.gameStartTimestamp + info.gameDuration * 1000) / 1000,
+    ),
+    durationSec: info.gameDuration,
+    patch: info.gameVersion ?? "",
+    queueId: info.queueId,
+    championId: p.championId,
+    championName: p.championName,
+    role: p.teamPosition || p.individualPosition || "",
+    win: p.win,
+    kills: p.kills,
+    deaths: p.deaths,
+    assists: p.assists,
+    items: [p.item0, p.item1, p.item2, p.item3, p.item4, p.item5, p.item6].filter((id) => id > 0),
+    itemEvents: mapItemEvents(p.participantId, timeline),
+    perks: {
+      statPerks: p.perks?.statPerks ?? {},
+      styles: (p.perks?.styles ?? []).map((s) => ({
+        style: s.style,
+        perks: s.selections.map((sel) => sel.perk),
+      })),
+    },
+    stats,
+  };
+}

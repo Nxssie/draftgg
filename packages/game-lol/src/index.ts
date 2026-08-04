@@ -6,3 +6,8 @@ export { LeaguepediaProvider } from "./providers/leaguepedia";
 export { LolEsportsUnofficialProvider } from "./providers/lolesports";
 export type { LolTournament, LolScheduleTeam, LolScheduleEvent } from "./providers/lolesports";
 export { GridProvider } from "./providers/grid";
+export { RiotPersonalProvider } from "./riot/personal-provider";
+export { RiotApiError, regionForPlatform, RIOT_PLATFORMS } from "./riot/client";
+export { lolPersonalStatsSchema, type LolPersonalStats } from "./riot/map-match";
+export { computePersonalMatchRating, type PersonalMatchRatingInput } from "./riot/personal-rating";
+export { LOL_RANKED_QUEUES, rankedSortScore } from "./riot/ranked";
