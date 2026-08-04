@@ -54,6 +54,9 @@ services:
       - DISCORD_REDIRECT_URI=${DISCORD_REDIRECT_URI}
       - FRONTEND_URL=${FRONTEND_URL}
       - ADMIN_DISCORD_IDS=${ADMIN_DISCORD_IDS:-}
+      - WORKER_URL=${WORKER_URL:-http://worker:3002}
+      - ADMIN_SECRET=${ADMIN_SECRET:-}
+      - RIOT_API_KEY=${RIOT_API_KEY:-}
     restart: unless-stopped
     mem_limit: 512m
     cpus: "1"

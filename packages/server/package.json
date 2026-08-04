@@ -13,6 +13,7 @@
     "@draftgg/core": "workspace:*",
     "@draftgg/db": "workspace:*",
     "@draftgg/game-lol": "workspace:*",
+    "bullmq": "^5.34.6",
     "drizzle-orm": "^0.45.2",
     "hono": "^4.7.10",
     "zod": "^3.24.4"

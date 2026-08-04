@@ -6,9 +6,11 @@ import { db, schema, checkHealth, closePool } from "@draftgg/db";
 import { registry } from "@draftgg/core";
 import { lolPlugin } from "@draftgg/game-lol";
 import { authRoutes } from "./routes/auth";
+import { adminRoutes } from "./routes/admin";
 import { catalogRoutes } from "./routes/catalog";
 import { lineupRoutes } from "./routes/lineups";
 import { leaderboardRoutes } from "./routes/leaderboard";
+import { meRoutes } from "./routes/me";
 
 // ── Config ───────────────────────────────────────────────
 const IS_PROD = process.env.NODE_ENV === "production";
@@ -80,9 +82,11 @@ app.get("/ready", async (c) => {
 
 // ── Mount routes ─────────────────────────────────────────
 app.route("/", authRoutes);
+app.route("/", adminRoutes);
 app.route("/", catalogRoutes);
 app.route("/", lineupRoutes);
 app.route("/", leaderboardRoutes);
+app.route("/", meRoutes);
 
 // ── Start ────────────────────────────────────────────────
 const server = serve({

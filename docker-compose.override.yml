@@ -7,6 +7,9 @@ services:
   redis:
     ports:
       - "6379:6379"
+  server:
+    ports:
+      - "3001:3001"
   web:
     ports:
       - "8080:80"

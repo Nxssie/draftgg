@@ -33,7 +33,7 @@ exist but nothing reads them — see the warts list in `AGENTS.md`).
 |---|---|---|
 | `GET` | `/auth/discord` | Sets a `draftgg_oauth_state` cookie (10 min) and 302s to Discord's authorize URL with `scope=identify`. |
 | `GET` | `/auth/discord/callback` | Validates `state`, exchanges `code` for a token, upserts the user, sets `draftgg_token`, 302s to `FRONTEND_URL`. **Always redirects, never returns JSON** — failures land at `FRONTEND_URL?error=state_mismatch\|no_code\|token_failed\|internal`. |
-| `GET` | `/api/auth/me` | `200 {"user": null}` when signed out, `200 {"user": {id, discordId, username, displayName, avatarUrl, role}}` when signed in. Never 401 — safe to call unconditionally. |
+| `GET` | `/api/auth/me` | `200 {"user": null}` when signed out, `200 {"user": {id, discordId, username, displayName, avatarUrl, role, isAdmin}}` when signed in. `isAdmin` is true when the user's `discordId` is in `ADMIN_DISCORD_IDS`. Never 401 — safe to call unconditionally. |
 | `GET` | `/auth/logout` | Bumps `tokenVersion`, clears the cookie, 302s to `FRONTEND_URL`. |
 
 ## Health
@@ -142,6 +142,54 @@ checks as above.
 Query `matchdayId?`; omit it for the cumulative board. Entries carry `userId, totalPoints, rank`
 and the user's display fields, ordered by rank. Unknown league → `entries: []`, not a 404.
 Ranking is positional, so **ties receive distinct ranks**.
+
+## Personal play (solo queue tracking)
+
+Requires `RIOT_API_KEY` on server **and** worker; without it linking returns `503` and the
+worker skips personal sync jobs. Matches sync incrementally every 15 min via the
+`personal-sync` dispatcher (first sync backfills 30 days); the Riot client self-throttles to
+stay under personal-key rate limits.
+
+**`GET /api/me/game-accounts`** → `{ accounts: [...] }` · **auth required**
+The caller's linked game accounts (Riot ID, platform, region, `lastSyncAt`).
+
+**`POST /api/me/game-accounts`** → `{ account }` · **auth required**
+Body: `{ gameName, tagLine, platform, gameId? }` (`gameId` defaults to `lol`, `platform` is a
+Riot platform routing id like `euw1`). Resolves the Riot ID to a puuid via account-v1, upserts
+the link (re-linking resets `lastSyncAt`, forcing a fresh backfill), and enqueues the first
+sync. Errors: `400` missing fields / unknown platform, `404` Riot account not found, `503`
+tracking not configured.
+
+**`POST /api/me/game-accounts/:platform/sync`** → `{ ok: true }` · **auth required**
+Enqueues an on-demand sync for that linked account. `404` if not linked. Query: `gameId?`.
+
+**`GET /api/me/matches`** → `{ matches: [...] }` · **auth required**
+Query: `gameId?` (default `lol`), `limit?` (default 20, max 100), `offset?`. The caller's
+personal matches across all their linked accounts for that game, newest first. Each match
+carries K/D/A, champion, items, runes (`perks`), patch and a `stats` JSONB with cs/vision/gold.
+
+**`GET /api/leaderboards/ranked`** → `{ gameId, queue, queues, entries: [...] }` · public
+The ranked ladder of users who linked a game account. Query: `gameId?` (default `lol`),
+`queue?` (default the game's first ranked queue). `queues` lists the game's ladders
+(e.g. `RANKED_SOLO_5x5`, `RANKED_FLEX_SR`) for building the filter UI; entries carry the
+user's display fields, the Riot ID, `tier`/`division`/`leaguePoints`, `wins`/`losses` and
+`updatedAt`, ordered by rank (tier → division → LP, `rank` is positional). Errors: `400`
+unknown queue, `404` unknown game or game without a ranked ladder.
+
+## Admin API (server, `/api/admin/*`)
+
+Guarded by the Discord allowlist `ADMIN_DISCORD_IDS` (see `packages/server/src/lib/admin.ts` —
+the one sanctioned wiring of that env var; `users.role` is never checked). Every `/api/admin/*`
+path proxies to the worker's admin surface over `WORKER_URL` (default `http://localhost:3002`;
+in Docker Compose `http://worker:3002`), forwarding method, query and body verbatim, sending
+`ADMIN_SECRET` as a Bearer token when set. `401` when signed out, `403` when not an admin,
+`502` when the worker is unreachable.
+
+| Method | Path | Body | Effect |
+|---|---|---|---|
+| `POST` | `/api/admin/import-ranked-player` | `{ riotId: "gameName#tagLine" }` or `{ gameName, tagLine, platform? }` | Same as the worker's `/admin/import-ranked-player` — resolves the Riot ID, creates a placeholder user + linked account when new, snapshots league-v4 standings. `platform` defaults `euw1`. |
+| `GET` | `/api/admin/tracked-players` | — | Same as the worker's `/admin/tracked-players` — tracked players (no Discord binding) with standings. |
+| `POST` | `/api/admin/delete-ranked-player` | `{ puuid }` or `{ gameName, tagLine, platform }` | Same as the worker's `/admin/delete-ranked-player`. |
 
 ## Worker admin API (port 3002)
 

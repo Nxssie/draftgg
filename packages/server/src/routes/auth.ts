@@ -3,6 +3,7 @@ import { getCookie, setCookie } from "hono/cookie";
 import { db, schema } from "@draftgg/db";
 import { eq } from "drizzle-orm";
 import { encodeJwt, decodeJwt } from "../lib/jwt";
+import { isAdmin } from "../lib/admin";
 
 const DISCORD_CLIENT_ID = process.env.DISCORD_CLIENT_ID!;
 const DISCORD_CLIENT_SECRET = process.env.DISCORD_CLIENT_SECRET!;
@@ -18,7 +19,7 @@ export const authRoutes = new Hono();
 // ── Types ────────────────────────────────────────────────
 export interface AuthUser {
   id: string;
-  discordId: string;
+  discordId: string | null;
   username: string;
   displayName: string;
   avatarUrl: string | null;
@@ -173,7 +174,7 @@ authRoutes.get("/auth/discord/callback", async (c) => {
 authRoutes.get("/api/auth/me", async (c) => {
   const user = await getUser(c);
   if (!user) return c.json({ user: null });
-  return c.json({ user });
+  return c.json({ user: { ...user, isAdmin: isAdmin(user.discordId) } });
 });
 
 // ── GET /auth/logout ─────────────────────────────────────
