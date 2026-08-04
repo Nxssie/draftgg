@@ -13,6 +13,7 @@ import { scoringComputeJob, scoreLineupsJob } from "./jobs/scoring";
 import { scoringFinalizeJob } from "./jobs/scoring-finalize";
 import { priceRecalcJob } from "./jobs/price-recalc";
 import { refreshLeaderboardJob, refreshAllLeaderboardsJob } from "./jobs/leaderboard";
+import { personalSyncDispatchJob, personalAccountSyncJob } from "./jobs/personal-sync";
 import { buildAdminRoutes } from "./admin";
 import { createBullBoard } from "@bull-board/api";
 import { BullMQAdapter as BullBoardAdapter } from "@bull-board/api/bullMQAdapter";
@@ -87,6 +88,19 @@ queue.createWorker("price-recalc", async (job) => {
   await priceRecalcJob(nextMatchdayId, fromMatchdayId ?? null);
 });
 
+queue.createWorker("personal-sync", async () => {
+  await personalSyncDispatchJob(queue);
+});
+
+queue.createWorker("personal-account-sync", async (job) => {
+  const { userId, gameId, platform } = job.payload as {
+    userId: string;
+    gameId: string;
+    platform: string;
+  };
+  await personalAccountSyncJob(userId, gameId, platform);
+});
+
 queue.createWorker("leaderboard-refresh", async (job) => {
   const { leagueId, matchdayId } = job.payload as {
     leagueId: string;
@@ -120,6 +134,13 @@ await queue.addRepeating(
 await queue.addRepeating(
   "leaderboard-refresh",
   { type: "leaderboard.refresh", id: "lb-refresh-all-repeat", payload: { leagueId: "*", matchdayId: null } },
+  15 * 60 * 1000,
+);
+
+// personal.sync (solo queue tracking) every 15 min
+await queue.addRepeating(
+  "personal-sync",
+  { type: "personal.sync", id: "personal-sync-repeat", payload: {} },
   15 * 60 * 1000,
 );
 

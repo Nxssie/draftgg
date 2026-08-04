@@ -90,6 +90,8 @@ services:
       - LEAGUEPEDIA_BOT_USERNAME=${LEAGUEPEDIA_BOT_USERNAME:-}
       - LEAGUEPEDIA_BOT_PASSWORD=${LEAGUEPEDIA_BOT_PASSWORD:-}
       - LOLESPORTS_API_KEY=${LOLESPORTS_API_KEY:-}
+      - RIOT_API_KEY=${RIOT_API_KEY:-}
+      - ADMIN_SECRET=${ADMIN_SECRET:-}
     restart: unless-stopped
     mem_limit: 512m
     cpus: "1"

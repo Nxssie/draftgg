@@ -1,8 +1,8 @@
 # Data pipeline: jobs, queues and the gameweek lifecycle
 
-The worker is where esports reality gets turned into fantasy points. It runs ten BullMQ queues, a
-handful of repeating schedules, an admin HTTP surface and Bull Board, all in one process on port
-3002.
+The worker is where esports reality gets turned into fantasy points. It runs twelve BullMQ
+queues, a handful of repeating schedules, an admin HTTP surface and Bull Board, all in one process
+on port 3002.
 
 ## Queue mechanics
 
@@ -26,6 +26,14 @@ with `Date.now()`, a boot id, or a minute bucket, while jobs that *want* collaps
 use a stable id on purpose. Getting this wrong produces the worst failure mode in the system: a job
 that appears to be enqueued and never runs.
 
+**`opts.deduplicationId` is the in-flight-only alternative.** Passing it skips the `jobId` entirely
+and dedups only while the job is waiting/active — the key releases when the job finishes (success
+or final failure) or is manually removed, so the next schedule tick always runs. Do **not** set a
+TTL on the BullMQ `deduplication` option: with one, the key survives completion for the whole
+window (throttle semantics) and post-finish enqueues are silently swallowed. Use this path for jobs
+where *concurrent duplicates* are the enemy and re-runs must never be suppressed — today only
+`personal-account-sync`.
+
 **Workers are never closed on shutdown.** `close()` closes queues only, so in-flight jobs aren't
 drained; the 8-second watchdog in `index.ts` force-exits. Jobs must therefore tolerate being killed
 mid-run — which they do, because every write is an idempotent upsert.
@@ -47,6 +55,8 @@ index and TLS are discarded. A password-protected or TLS Redis needs adapter cha
 | `scoring-finalize` | `scoringFinalizeJob` | `{ matchdayId }` |
 | `price-recalc` | `priceRecalcJob` | `{ nextMatchdayId, fromMatchdayId }` |
 | `leaderboard-refresh` | `refreshLeaderboardJob` / `refreshAllLeaderboardsJob` | `{ leagueId, matchdayId }` — `leagueId: "*"` means all |
+| `personal-sync` | `personalSyncDispatchJob` | — |
+| `personal-account-sync` | `personalAccountSyncJob` | `{ userId, gameId, platform }` |
 
 ### Schedules
 
@@ -55,6 +65,7 @@ index and TLS are discarded. A password-protected or TLS Redis needs adapter cha
 | `schedule.sync` | every **6 h**, plus once at boot |
 | `roster.sync` | every **12 h**, plus once at boot, plus 1 h before each gameweek lock |
 | `leaderboard.refresh` (all leagues) | every **15 min** |
+| `personal.sync` | every **15 min** |
 
 Boot jobs use a per-boot id (`schedule-sync-boot-${Date.now()}`) precisely so a stale failed job
 can't suppress them — a trap that once left production with an empty database despite repeated
@@ -192,6 +203,31 @@ and unlike `stats-fetch` it does not bump `revision` on conflict.
 Licensing: Oracle's Elixir data is non-commercial. Use it for internal pricing/backfill only, never
 redistribute the raw data.
 
+### `personal-sync` / `personal-account-sync` — solo queue tracking
+
+Separate domain from everything above: a user's *own* matches, not pro play. The dispatcher
+(`personal-sync`, every 15 min) enqueues one `personal-account-sync` per row in
+`linked_game_accounts`. Every enqueue path for an account — dispatcher, account linking
+(`POST /api/me/game-accounts`) and manual refresh (`POST /api/me/game-accounts/:platform/sync`) —
+shares a `deduplicationId` keyed by puuid, so concurrent triggers collapse into one in-flight job
+instead of racing each other through the rate limiter.
+
+Each account sync asks the plugin's `personalProvider` (the Riot API for LoL; **absent unless
+`RIOT_API_KEY` is set**, in which case the job logs a warning and skips) for match ids newer than
+`lastSyncAt` minus a 1 h overlap — or the last 30 days for a never-synced account (the initial
+backfill). The ids endpoint paginates 100 per page, so windows with more than 100 games aren't
+silently truncated. Matches already stored are skipped; new ones are fetched one by one — the Riot
+client self-throttles to ~1 request / 1.5 s process-wide to stay under personal-key limits
+(100 req / 2 min) and retries once on 429 honouring `Retry-After` — and are upserted under the
+`(puuid, matchId)` PK, which is what makes the overlap and re-runs idempotent. `lastSyncAt` only
+advances when the job completes, which is why a freshly linked account shows "first sync pending"
+for the whole duration of its backfill.
+
+Each account sync also refreshes the account's **ranked standings** (`ranked_standings`): it asks the
+provider for the current league entries (league-v4, platform-routed — one extra request per account)
+and upserts one row per queue, dropping rows for queues the account no longer has an entry in. A
+league-v4 failure is logged and does not block the match sync.
+
 ## Status lifecycles
 
 **Matchday:** `draft → open → locked → live → settling → finalized`
@@ -280,6 +316,7 @@ bun packages/worker/src/scripts/import-oracle-elixir-cli.ts <csvPath> [--force]
 | `FF_LIVE_POLLING` | `true` | registers the lolesports provider |
 | `FF_GRID_PROVIDER` | `false` | registers the GRID stub |
 | `GRID_API_KEY` | *(unset)* | required before the GRID stub will attempt anything |
+| `RIOT_API_KEY` | *(unset)* | Riot API key for solo queue tracking; without it personal sync jobs skip and account linking returns 503 |
 
 The worker performs **no fail-fast validation** — every variable silently falls back, including the
 database URL. A misconfigured worker looks healthy while doing nothing useful, so verify against

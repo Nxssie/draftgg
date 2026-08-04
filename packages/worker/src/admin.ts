@@ -1,8 +1,10 @@
 import { Hono } from "hono";
 import { db, schema } from "@draftgg/db";
 import { eq, and, inArray, desc, isNull } from "drizzle-orm";
-import type { QueuePort } from "@draftgg/core";
+import type { QueuePort, RankedStanding } from "@draftgg/core";
+import { AccountNotFoundError, registry } from "@draftgg/core";
 import { importOracleElixirStats } from "./jobs/import-oracle-elixir";
+import { importRankedPlayer } from "./jobs/import-ranked-player";
 
 /**
  * Admin HTTP routes mounted on the worker's health server (port 3002).
@@ -42,6 +44,15 @@ export function buildAdminRoutes(queue: QueuePort): Hono {
       payload: {},
     });
     return c.json({ ok: true, message: "roster-sync enqueued" });
+  });
+
+  app.post("/admin/personal-sync", async (c) => {
+    await queue.add("personal-sync", {
+      type: "personal.sync",
+      id: `personal-sync-admin-${Date.now()}`,
+      payload: {},
+    });
+    return c.json({ ok: true, message: "personal-sync enqueued" });
   });
 
   // ── Matchdays ─────────────────────────────────────────────────────────────
@@ -171,6 +182,175 @@ export function buildAdminRoutes(queue: QueuePort): Hono {
 
     const result = await importOracleElixirStats(body.csvPath, queue);
     return c.json({ ok: true, ...result });
+  });
+
+  // ── Ranked ─────────────────────────────────────────────────────────────
+
+  // Add a summoner to the ranked leaderboard without them linking an account:
+  // creates a placeholder user + linked account and snapshots their standings
+  // synchronously (same pattern as import-oracle-elixir). Accepts
+  // `{ riotId: "gameName#tagLine" }` or explicit gameName/tagLine fields.
+  app.post("/admin/import-ranked-player", async (c) => {
+    const body = await c.req
+      .json<{ riotId?: string; gameName?: string; tagLine?: string; platform?: string }>()
+      .catch(() => null);
+    if (!body) return c.json({ error: "JSON body required" }, 400);
+
+    let gameName = body.gameName?.trim() ?? "";
+    let tagLine = body.tagLine?.trim() ?? "";
+    if (!gameName && typeof body.riotId === "string") {
+      const m = body.riotId.trim().match(/^(.*)#([^#]+)$/);
+      if (!m) return c.json({ error: "riotId must be 'gameName#tagLine'" }, 400);
+      gameName = m[1].trim();
+      tagLine = m[2].trim();
+    }
+    const platform = (body.platform ?? "euw1").trim().toLowerCase();
+    if (!gameName || !tagLine) return c.json({ error: "gameName and tagLine are required" }, 400);
+
+    const provider = registry.getPlugin("lol").personalProvider;
+    if (!provider) {
+      return c.json({ error: "RIOT_API_KEY missing — personal provider not configured" }, 503);
+    }
+    if (!provider.platforms.includes(platform)) {
+      return c.json({ error: `Unknown platform: ${platform}` }, 400);
+    }
+
+    let result;
+    try {
+      result = await importRankedPlayer({ gameName, tagLine, platform });
+    } catch (err) {
+      if (err instanceof AccountNotFoundError) {
+        return c.json({ error: `Riot account not found: ${gameName}#${tagLine}` }, 404);
+      }
+      throw err;
+    }
+
+    return c.json({
+      ok: true,
+      created: result.created,
+      user: { id: result.userId, displayName: result.displayName },
+      account: {
+        gameName: result.gameName,
+        tagLine: result.tagLine,
+        platform: result.platform,
+        region: result.region,
+      },
+      standings: result.standings,
+    });
+  });
+
+  // ── Ranked ─────────────────────────────────────────────────────────────
+
+  // Tracked players = users without a Discord binding (imported ghosts), with
+  // their linked accounts and current standings. Admin list for the UI.
+  app.get("/admin/tracked-players", async (c) => {
+    const players = await db
+      .select({
+        userId: schema.users.id,
+        displayName: schema.users.displayName,
+        avatarUrl: schema.users.avatarUrl,
+        gameId: schema.linkedGameAccounts.gameId,
+        platform: schema.linkedGameAccounts.platform,
+        region: schema.linkedGameAccounts.region,
+        gameName: schema.linkedGameAccounts.gameName,
+        tagLine: schema.linkedGameAccounts.tagLine,
+        puuid: schema.linkedGameAccounts.puuid,
+        lastSyncAt: schema.linkedGameAccounts.lastSyncAt,
+      })
+      .from(schema.users)
+      .innerJoin(schema.linkedGameAccounts, eq(schema.linkedGameAccounts.userId, schema.users.id))
+      .where(isNull(schema.users.discordId));
+
+    const standingsByPuuid = new Map<string, RankedStanding[]>();
+    if (players.length > 0) {
+      const standings = await db
+        .select({
+          puuid: schema.rankedStandings.puuid,
+          queueType: schema.rankedStandings.queueType,
+          tier: schema.rankedStandings.tier,
+          rank: schema.rankedStandings.rank,
+          leaguePoints: schema.rankedStandings.leaguePoints,
+          wins: schema.rankedStandings.wins,
+          losses: schema.rankedStandings.losses,
+        })
+        .from(schema.rankedStandings)
+        .where(inArray(schema.rankedStandings.puuid, players.map((p) => p.puuid)));
+      for (const s of standings) {
+        const list = standingsByPuuid.get(s.puuid) ?? [];
+        list.push(s);
+        standingsByPuuid.set(s.puuid, list);
+      }
+    }
+
+    return c.json({
+      players: players.map((p) => ({ ...p, standings: standingsByPuuid.get(p.puuid) ?? [] })),
+    });
+  });
+
+  // Remove a tracked player: standings + linked account, and the user row
+  // when it's a ghost (discordId null). Bound users keep their profile — only
+  // the game account and standings are removed.
+  app.post("/admin/delete-ranked-player", async (c) => {
+    const body = await c.req
+      .json<{ puuid?: string; gameName?: string; tagLine?: string; platform?: string }>()
+      .catch(() => null);
+    if (!body) return c.json({ error: "JSON body required" }, 400);
+
+    let account;
+    if (body.puuid) {
+      [account] = await db
+        .select()
+        .from(schema.linkedGameAccounts)
+        .where(eq(schema.linkedGameAccounts.puuid, body.puuid))
+        .limit(1);
+    } else if (body.gameName && body.tagLine && body.platform) {
+      [account] = await db
+        .select()
+        .from(schema.linkedGameAccounts)
+        .where(
+          and(
+            eq(schema.linkedGameAccounts.gameName, body.gameName),
+            eq(schema.linkedGameAccounts.tagLine, body.tagLine),
+            eq(schema.linkedGameAccounts.platform, body.platform.toLowerCase()),
+          ),
+        )
+        .limit(1);
+    } else {
+      return c.json({ error: "puuid or gameName+tagLine+platform required" }, 400);
+    }
+    if (!account) return c.json({ error: "Account not found" }, 404);
+
+    const [user] = await db
+      .select({ discordId: schema.users.discordId })
+      .from(schema.users)
+      .where(eq(schema.users.id, account.userId))
+      .limit(1);
+    const ghost = user?.discordId === null;
+
+    await db.delete(schema.personalMatches).where(eq(schema.personalMatches.puuid, account.puuid));
+    await db.delete(schema.rankedStandings).where(eq(schema.rankedStandings.puuid, account.puuid));
+    await db.delete(schema.rankedLpHistory).where(eq(schema.rankedLpHistory.puuid, account.puuid));
+    await db
+      .delete(schema.linkedGameAccounts)
+      .where(
+        and(
+          eq(schema.linkedGameAccounts.userId, account.userId),
+          eq(schema.linkedGameAccounts.gameId, account.gameId),
+          eq(schema.linkedGameAccounts.platform, account.platform),
+        ),
+      );
+    if (ghost) {
+      await db.delete(schema.users).where(eq(schema.users.id, account.userId));
+    }
+
+    return c.json({
+      ok: true,
+      gameName: account.gameName,
+      tagLine: account.tagLine,
+      userDeleted: ghost,
+      accountDeleted: true,
+      standingsDeleted: true,
+    });
   });
 
   // ── Overview ──────────────────────────────────────────────────────────────

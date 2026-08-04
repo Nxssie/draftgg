@@ -73,6 +73,6 @@ export type {
 } from "./events";
 
 // Ports
-export type { QueuePort, JobData } from "./ports/queue";
+export type { QueuePort, JobData, JobOptions } from "./ports/queue";
 export type { StatsProviderPort } from "./ports/stats-provider";
 export type { ExternalIdPort } from "./ports/external-id";

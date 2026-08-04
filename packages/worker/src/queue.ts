@@ -1,5 +1,5 @@
 import { Queue, Worker, type Job } from "bullmq";
-import type { QueuePort, JobData } from "@draftgg/core";
+import type { QueuePort, JobData, JobOptions } from "@draftgg/core";
 
 /**
  * BullMQ adapter implementing QueuePort.
@@ -34,12 +34,23 @@ export class BullMQAdapter implements QueuePort {
     return queue;
   }
 
-  async add(queueName: string, jobData: JobData, opts?: { priority?: number }): Promise<void> {
+  async add(queueName: string, jobData: JobData, opts?: JobOptions): Promise<void> {
     const queue = this.getQueue(queueName);
+    // jobData.id doubles as BullMQ jobId AND dedup key — it dedups against *finished*
+    // jobs too, including failed ones inside their retention window. opts.deduplicationId
+    // is the gentler alternative: it collapses only concurrent enqueues of the same
+    // logical job and releases on finish, so the next schedule tick always runs.
+    // Deliberately no TTL: with one, BullMQ keeps the key for the whole window even
+    // after completion (throttle semantics); without one it also cleans up on manual
+    // job removal, so a leaked key is not a practical concern.
     await queue.add(jobData.type, jobData.payload, {
-      jobId: jobData.id,
+      jobId: opts?.deduplicationId ? undefined : jobData.id,
       priority: opts?.priority,
-      deduplication: jobData.id ? { id: jobData.id } : undefined,
+      deduplication: opts?.deduplicationId
+        ? { id: opts.deduplicationId }
+        : jobData.id
+          ? { id: jobData.id }
+          : undefined,
     });
   }
 
