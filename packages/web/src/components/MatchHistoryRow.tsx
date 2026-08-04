@@ -74,6 +74,15 @@ const QUEUE_LABELS: Record<number, string> = {
   1900: "URF",
 };
 
+/** Match history queue filter: "all" (every queue, incl. normals/ARAM) or one ranked queueId. */
+export type QueueFilter = "all" | 420 | 440;
+
+export const QUEUE_FILTER_OPTIONS: { id: QueueFilter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: 420, label: "SoloQ" },
+  { id: 440, label: "Flex" },
+];
+
 export function formatMatchDuration(sec: number): string {
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
 }

@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback } from "react";
-import { MatchHistoryRow, type MatchHistoryMatch } from "../components/MatchHistoryRow";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { MatchHistoryRow, QUEUE_FILTER_OPTIONS, type MatchHistoryMatch, type QueueFilter } from "../components/MatchHistoryRow";
 import { useDdragonVersion } from "../components/RiotIcons";
 import { formatRelative } from "./RankedPage";
 
@@ -132,17 +132,19 @@ export function MePage() {
   const [matchesLoading, setMatchesLoading] = useState(true);
   const [matchesHasMore, setMatchesHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [queueFilter, setQueueFilter] = useState<QueueFilter>("all");
   const [syncing, setSyncing] = useState<string | null>(null);
   const ddragonVersion = useDdragonVersion();
 
-  const load = useCallback(() => {
-    fetch("/api/me/game-accounts", { credentials: "include" })
-      .then((r) => r.json())
-      .then((data) => setAccounts(data.accounts ?? []))
-      .catch(() => {});
+  const matchesUrl = (offset: number) => {
+    const params = new URLSearchParams({ limit: String(MATCHES_PAGE_SIZE), offset: String(offset) });
+    if (queueFilter !== "all") params.set("queueId", String(queueFilter));
+    return `/api/me/matches?${params}`;
+  };
 
+  const loadMatches = useCallback(() => {
     setMatchesLoading(true);
-    fetch(`/api/me/matches?limit=${MATCHES_PAGE_SIZE}`, { credentials: "include" })
+    fetch(matchesUrl(0), { credentials: "include" })
       .then((r) => r.json())
       .then((data) => {
         setMatches(data.matches ?? []);
@@ -150,11 +152,20 @@ export function MePage() {
       })
       .catch(() => {})
       .finally(() => setMatchesLoading(false));
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queueFilter]);
+
+  const load = useCallback(() => {
+    fetch("/api/me/game-accounts", { credentials: "include" })
+      .then((r) => r.json())
+      .then((data) => setAccounts(data.accounts ?? []))
+      .catch(() => {});
+    loadMatches();
+  }, [loadMatches]);
 
   const loadMoreMatches = useCallback(() => {
     setLoadingMore(true);
-    fetch(`/api/me/matches?limit=${MATCHES_PAGE_SIZE}&offset=${matches.length}`, { credentials: "include" })
+    fetch(matchesUrl(matches.length), { credentials: "include" })
       .then((r) => r.json())
       .then((data) => {
         setMatches((prev) => [...prev, ...(data.matches ?? [])]);
@@ -162,7 +173,8 @@ export function MePage() {
       })
       .catch(() => {})
       .finally(() => setLoadingMore(false));
-  }, [matches.length]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [matches.length, queueFilter]);
 
   useEffect(() => {
     fetch("/api/auth/me", { credentials: "include" })
@@ -173,7 +185,19 @@ export function MePage() {
       })
       .catch(() => {})
       .finally(() => setAuthChecked(true));
-  }, [load]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Refetch page 1 whenever the queue filter changes (skip the very first
+  // render — the auth effect above already triggers the initial load).
+  const isFirstFilterRender = useRef(true);
+  useEffect(() => {
+    if (isFirstFilterRender.current) {
+      isFirstFilterRender.current = false;
+      return;
+    }
+    if (loggedIn) loadMatches();
+  }, [queueFilter, loggedIn, loadMatches]);
 
   const triggerSync = async (platform: string) => {
     setSyncing(platform);
@@ -263,6 +287,28 @@ export function MePage() {
       <LinkAccountForm onLinked={load} />
 
       {/* Match history */}
+      <div className="flex items-center justify-between">
+        <p className="text-[10px] uppercase tracking-[0.18em]" style={{ color: "rgba(190,197,204,0.28)" }}>
+          Match History
+        </p>
+        <div className="flex items-center gap-1.5">
+          {QUEUE_FILTER_OPTIONS.map((opt) => (
+            <button
+              key={opt.id}
+              onClick={() => setQueueFilter(opt.id)}
+              className="text-[12px] px-3 py-1.5 rounded-lg border transition-all"
+              style={
+                queueFilter === opt.id
+                  ? { background: "rgba(213,185,204,0.08)", borderColor: "rgba(213,185,204,0.2)", color: "#d5b9cc" }
+                  : { background: "transparent", borderColor: "rgba(255,255,255,0.06)", color: "rgba(190,197,204,0.35)" }
+              }
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {matchesLoading ? (
         <div className="space-y-2">
           {[0, 1, 2, 3, 4].map((i) => (
@@ -273,7 +319,9 @@ export function MePage() {
         <div className="rounded-2xl p-10 text-center border"
           style={{ background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.055)" }}>
           <p className="text-[13px]" style={{ color: "rgba(190,197,204,0.3)" }}>
-            No matches synced yet — the first sync runs within a few minutes of linking.
+            {queueFilter === "all"
+              ? "No matches synced yet — the first sync runs within a few minutes of linking."
+              : "No matches in this queue yet."}
           </p>
         </div>
       ) : matches.length > 0 ? (

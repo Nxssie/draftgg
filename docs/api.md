@@ -164,13 +164,15 @@ tracking not configured.
 Enqueues an on-demand sync for that linked account. `404` if not linked. Query: `gameId?`.
 
 **`GET /api/me/matches`** → `{ matches: [...], hasMore }` · **auth required**
-Query: `gameId?` (default `lol`), `limit?` (default 20, max 100), `offset?`. The caller's
-personal matches across all their linked accounts for that game, newest first. Each match
-carries K/D/A, champion, patch, a `stats` JSONB (cs/vision/gold/damage/wards/level) and,
-for `lol`, a heuristic 0-10 `rating` (`packages/game-lol/src/riot/personal-rating.ts`).
-`hasMore` is whether a further page exists (fetched via `offset += limit`), so the client can
-show/hide a "load more" control without a separate count query. Items/runes/purchase timeline
-are deliberately excluded here — loaded per match on demand, see below.
+Query: `gameId?` (default `lol`), `limit?` (default 20, max 100), `offset?`, `queueId?` (e.g.
+`420` = ranked solo/duo, `440` = ranked flex; omitted means every queue, including
+normals/ARAM). The caller's personal matches across all their linked accounts for that game,
+newest first. Each match carries K/D/A, champion, patch, a `stats` JSONB
+(cs/vision/gold/damage/wards/level) and, for `lol`, a heuristic 0-10 `rating`
+(`packages/game-lol/src/riot/personal-rating.ts`). `hasMore` is whether a further page exists
+(fetched via `offset += limit`), so the client can show/hide a "load more" control without a
+separate count query. Items/runes/purchase timeline are deliberately excluded here — loaded per
+match on demand, see below.
 
 **`GET /api/me/matches/:matchId`** → `{ match: { items, perks, itemEvents } }` · **auth required**
 Build tab data for one of the caller's matches. Matches synced before item events existed have
@@ -193,14 +195,14 @@ unknown queue, `404` unknown game or game without a ranked ladder.
 
 **`GET /api/leaderboards/ranked/players/:puuid`** → public
 Current standing, LP history (`history`, query `days?` — one of `7`/`30`/`60`/`90`, default
-`30`), the first page of match history (`matches`, all queues, newest first, 20 per page,
-`matchesHasMore`, same per-match shape as `/api/me/matches` including `stats`/`rating`), and
-`rankedMatches` (chronological W/L scoped to `queue?` within the `days` window, for the
-win-rate chart). `404` unknown game/player/queue.
+`30`) and `rankedMatches` (chronological W/L scoped to `queue?` within the `days` window, for
+the win-rate chart). `404` unknown game/player/queue. Match history is **not** bundled here —
+the page fetches it independently from the route below so a queue filter change doesn't
+reload standing/LP/win-rate too.
 
 **`GET /api/leaderboards/ranked/players/:puuid/matches`** → `{ matches: [...], hasMore }` · public
-"Load more" beyond the detail route's first page. Query: `limit?` (default 20, max 100),
-`offset?`. Same shape and `hasMore` semantics as `/api/me/matches`.
+Match history, paginated. Query: `limit?` (default 20, max 100), `offset?`, `queueId?` — same
+semantics as `/api/me/matches`. Same per-match shape too, including `stats`/`rating`.
 
 **`GET /api/leaderboards/ranked/players/:puuid/matches/:matchId`** → `{ match: {...} }` · public
 Build tab data for this match — same shape and item-events-backfill behavior as

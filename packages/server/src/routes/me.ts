@@ -135,6 +135,10 @@ meRoutes.get("/api/me/matches", async (c) => {
   const gameId = c.req.query("gameId") ?? "lol";
   const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 20), 1), 100);
   const offset = Math.max(Number(c.req.query("offset") ?? 0), 0);
+  // Optional queue filter (e.g. 420 = ranked solo/duo, 440 = ranked flex);
+  // omitted or invalid means "all queues", including normals/ARAM.
+  const queueIdParam = Number(c.req.query("queueId"));
+  const queueId = Number.isInteger(queueIdParam) && queueIdParam > 0 ? queueIdParam : undefined;
 
   const accounts = await db
     .select({ puuid: schema.linkedGameAccounts.puuid })
@@ -165,9 +169,12 @@ meRoutes.get("/api/me/matches", async (c) => {
     })
     .from(schema.personalMatches)
     .where(
-      puuids.length === 1
-        ? eq(schema.personalMatches.puuid, puuids[0])
-        : inArray(schema.personalMatches.puuid, puuids),
+      and(
+        puuids.length === 1
+          ? eq(schema.personalMatches.puuid, puuids[0])
+          : inArray(schema.personalMatches.puuid, puuids),
+        queueId !== undefined ? eq(schema.personalMatches.queueId, queueId) : undefined,
+      ),
     )
     .orderBy(desc(schema.personalMatches.playedAt))
     .limit(limit + 1)

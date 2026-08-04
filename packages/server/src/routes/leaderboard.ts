@@ -12,10 +12,18 @@ export const leaderboardRoutes = new Hono();
 const MATCHES_PAGE_SIZE = 20;
 const MATCHES_PAGE_MAX = 100;
 
-// Fetches one page of a player's match history (all queues, recent-first),
-// each row rated the same way as /api/me/matches. Fetches limit+1 rows so
-// the caller can tell whether another page exists without a count query.
-async function fetchMatchesPage(gameId: string, puuid: string, limit: number, offset: number) {
+// Fetches one page of a player's match history (recent-first), each row
+// rated the same way as /api/me/matches. Fetches limit+1 rows so the caller
+// can tell whether another page exists without a count query. queueId
+// narrows to one queue (e.g. 420 = ranked solo/duo); omitted means all
+// queues, including normals/ARAM.
+async function fetchMatchesPage(
+  gameId: string,
+  puuid: string,
+  limit: number,
+  offset: number,
+  queueId?: number,
+) {
   const rows = await db
     .select({
       matchId: schema.personalMatches.matchId,
@@ -32,7 +40,12 @@ async function fetchMatchesPage(gameId: string, puuid: string, limit: number, of
       stats: schema.personalMatches.stats,
     })
     .from(schema.personalMatches)
-    .where(eq(schema.personalMatches.puuid, puuid))
+    .where(
+      and(
+        eq(schema.personalMatches.puuid, puuid),
+        queueId !== undefined ? eq(schema.personalMatches.queueId, queueId) : undefined,
+      ),
+    )
     .orderBy(desc(schema.personalMatches.playedAt))
     .limit(limit + 1)
     .offset(offset);
@@ -237,8 +250,6 @@ leaderboardRoutes.get("/api/leaderboards/ranked/players/:puuid", async (c) => {
     .orderBy(schema.rankedLpHistory.snapshotAt)
     .limit(1000);
 
-  const { matches, hasMore: matchesHasMore } = await fetchMatchesPage(gameId, puuid, MATCHES_PAGE_SIZE, 0);
-
   // Ranked-only, chronological W/L for the win-rate evolution chart — a
   // separate query from `matches` (which stays recent-first, all queues, for
   // the Match History list) since the chart needs a wider, queue-scoped window.
@@ -276,8 +287,6 @@ leaderboardRoutes.get("/api/leaderboards/ranked/players/:puuid", async (c) => {
     },
     standing: standing ?? null,
     history,
-    matches,
-    matchesHasMore,
     rankedMatches: rankedMatchRows,
     // Seconds until the next manual sync may run (0 = ready now); the detail
     // page uses it to disable its Sync button across reloads.
@@ -293,8 +302,10 @@ leaderboardRoutes.get("/api/leaderboards/ranked/players/:puuid/matches", async (
   const gameId = c.req.query("gameId") ?? "lol";
   const limit = Math.min(Math.max(Number(c.req.query("limit") ?? MATCHES_PAGE_SIZE), 1), MATCHES_PAGE_MAX);
   const offset = Math.max(Number(c.req.query("offset") ?? 0), 0);
+  const queueIdParam = Number(c.req.query("queueId"));
+  const queueId = Number.isInteger(queueIdParam) && queueIdParam > 0 ? queueIdParam : undefined;
 
-  const { matches, hasMore } = await fetchMatchesPage(gameId, puuid, limit, offset);
+  const { matches, hasMore } = await fetchMatchesPage(gameId, puuid, limit, offset, queueId);
   return c.json({ matches, hasMore });
 });
 

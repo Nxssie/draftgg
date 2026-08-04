@@ -3,7 +3,7 @@ import type { MouseEvent } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { TierBadge, TIER_COLORS } from "../components/TierBadge";
 import { ArrowClockwiseIcon } from "../components/icons";
-import { MatchHistoryRow, type MatchHistoryMatch } from "../components/MatchHistoryRow";
+import { MatchHistoryRow, QUEUE_FILTER_OPTIONS, type MatchHistoryMatch, type QueueFilter } from "../components/MatchHistoryRow";
 import { useDdragonVersion } from "../components/RiotIcons";
 import { formatRelative } from "./RankedPage";
 
@@ -29,8 +29,6 @@ type PlayerData = {
   account: { gameName: string; tagLine: string; platform: string; region: string; lastSyncAt: number | null };
   standing: { tier: string; rank: string; leaguePoints: number; wins: number; losses: number; updatedAt: number } | null;
   history: HistoryPoint[];
-  matches: MatchHistoryMatch[];
-  matchesHasMore: boolean;
   rankedMatches: RankedResult[];
   /** Seconds until the next manual sync may run; 0 = ready. */
   forceUpdateWaitSec: number;
@@ -332,9 +330,11 @@ export function PlayerDetailPage() {
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [waitSec, setWaitSec] = useState(0); // countdown for the manual-sync rate limit
-  const [extraMatches, setExtraMatches] = useState<MatchHistoryMatch[]>([]);
+  const [matches, setMatches] = useState<MatchHistoryMatch[]>([]);
+  const [matchesLoading, setMatchesLoading] = useState(true);
   const [matchesHasMore, setMatchesHasMore] = useState(false);
   const [loadingMoreMatches, setLoadingMoreMatches] = useState(false);
+  const [matchQueueFilter, setMatchQueueFilter] = useState<QueueFilter>("all");
   const ddragonVersion = useDdragonVersion();
 
   const playerUrl = (p: string, q: string | null) =>
@@ -348,24 +348,41 @@ export function PlayerDetailPage() {
     setLoading(true);
     fetch(playerUrl(puuid, queue))
       .then((r) => r.json())
-      .then((d) => {
-        setData(d);
-        setExtraMatches([]);
-        setMatchesHasMore(Boolean(d?.matchesHasMore));
-      })
+      .then((d) => setData(d))
       .catch(() => setData(null))
       .finally(() => setLoading(false));
   }, [puuid, queue]);
 
-  const allMatches = useMemo(() => [...(data?.matches ?? []), ...extraMatches], [data, extraMatches]);
+  const matchesUrl = (offset: number) => {
+    const params = new URLSearchParams({ offset: String(offset) });
+    if (matchQueueFilter !== "all") params.set("queueId", String(matchQueueFilter));
+    return `/api/leaderboards/ranked/players/${encodeURIComponent(puuid!)}/matches?${params}`;
+  };
+
+  // Match history is fetched independently of the rest of the page (which
+  // covers standing/LP/win-rate) so the queue filter can refetch just this
+  // list without reloading everything else.
+  useEffect(() => {
+    if (!puuid) return;
+    setMatchesLoading(true);
+    fetch(matchesUrl(0))
+      .then((r) => r.json())
+      .then((d) => {
+        setMatches(d.matches ?? []);
+        setMatchesHasMore(Boolean(d.hasMore));
+      })
+      .catch(() => setMatches([]))
+      .finally(() => setMatchesLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [puuid, matchQueueFilter]);
 
   function loadMoreMatches() {
     if (!puuid) return;
     setLoadingMoreMatches(true);
-    fetch(`/api/leaderboards/ranked/players/${encodeURIComponent(puuid)}/matches?offset=${allMatches.length}`)
+    fetch(matchesUrl(matches.length))
       .then((r) => r.json())
       .then((d) => {
-        setExtraMatches((prev) => [...prev, ...(d.matches ?? [])]);
+        setMatches((prev) => [...prev, ...(d.matches ?? [])]);
         setMatchesHasMore(Boolean(d.hasMore));
       })
       .catch(() => {})
@@ -641,21 +658,42 @@ export function PlayerDetailPage() {
           <p className="text-[10px] uppercase tracking-[0.18em]" style={{ color: "rgba(190,197,204,0.28)" }}>
             Match History
           </p>
-          <span className="text-[11px] font-mono" style={{ color: "rgba(190,197,204,0.3)" }}>
-            {allMatches.length}
-          </span>
+          <div className="flex items-center gap-1.5">
+            {QUEUE_FILTER_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                onClick={() => setMatchQueueFilter(opt.id)}
+                className="text-[12px] px-3 py-1.5 rounded-lg border transition-all"
+                style={
+                  matchQueueFilter === opt.id
+                    ? { background: "rgba(213,185,204,0.08)", borderColor: "rgba(213,185,204,0.2)", color: "#d5b9cc" }
+                    : { background: "transparent", borderColor: "rgba(255,255,255,0.06)", color: "rgba(190,197,204,0.35)" }
+                }
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        {allMatches.length === 0 ? (
+        {matchesLoading ? (
+          <div className="space-y-2">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="h-16 rounded-2xl animate-pulse" style={{ background: "rgba(255,255,255,0.02)" }} />
+            ))}
+          </div>
+        ) : matches.length === 0 ? (
           <div className="rounded-2xl p-8 text-center border"
             style={{ background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.055)" }}>
             <p className="text-[13px]" style={{ color: "rgba(190,197,204,0.3)" }}>
-              No matches synced yet — they appear after the next account sync.
+              {matchQueueFilter === "all"
+                ? "No matches synced yet — they appear after the next account sync."
+                : "No matches in this queue yet."}
             </p>
           </div>
         ) : (
           <div className="space-y-2 max-h-[560px] overflow-y-auto pr-1">
-            {allMatches.map((m) => (
+            {matches.map((m) => (
               <MatchHistoryRow
                 key={m.matchId}
                 match={m}
