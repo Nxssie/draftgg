@@ -59,8 +59,18 @@ export async function personalAccountSyncJob(
     .limit(1);
   if (!account) return;
 
+  // A non-null lastSyncAt with zero stored matches means a prior bug (or a
+  // crash before the first match write) left this account permanently
+  // capped to a tiny overlap window — self-heal by backfilling as if it had
+  // never synced, instead of requiring a manual lastSyncAt reset.
+  const [anyMatch] = await db
+    .select({ matchId: schema.personalMatches.matchId })
+    .from(schema.personalMatches)
+    .where(eq(schema.personalMatches.puuid, account.puuid))
+    .limit(1);
+
   const since =
-    account.lastSyncAt !== null
+    account.lastSyncAt !== null && anyMatch
       ? account.lastSyncAt - SYNC_OVERLAP_SEC
       : Math.floor(Date.now() / 1000) - INITIAL_BACKFILL_DAYS * 86400;
 
