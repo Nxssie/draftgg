@@ -1,6 +1,6 @@
 import { db, schema } from "@draftgg/db";
 import { eq, and, inArray, desc, sql } from "drizzle-orm";
-import { computePrices, defaultPricingPolicy } from "@draftgg/core";
+import { computeRelativePrices, relativePricingPolicy } from "@draftgg/core";
 
 const FORM_WINDOW = 3; // recent finalized matchdays used for form calculation
 
@@ -133,16 +133,17 @@ export async function priceRecalcJob(
     seasonByPlayer.set(row.playerId, list);
   }
 
-  // Compute new prices (pure function in core)
+  // Compute new prices (pure function in core): each player's price is their
+  // percentile rank within this game's pool, mapped onto [floor, ceiling].
+  // currentPrice is bookkeeping only (previousPrice), not an input to price.
   const input = playerIds.map((id) => ({
     playerId: id,
-    currentPrice:
-      currentPrices.get(id) ??
-      defaultPricingPolicy.seedPrice(seasonByPlayer.get(id) ?? []),
+    currentPrice: currentPrices.get(id) ?? null,
     recentScores: scoresByPlayer.get(id) ?? [],
+    seasonScores: seasonByPlayer.get(id) ?? [],
   }));
 
-  const newPrices = computePrices(input, defaultPricingPolicy, nextMatchdayId);
+  const newPrices = computeRelativePrices(input, relativePricingPolicy, nextMatchdayId);
 
   // Batch upsert
   await db

@@ -46,8 +46,14 @@ export { scorePlayerMatch, scoreLineup } from "./scoring";
 export { aggregateSeriesStats } from "./stats-aggregation";
 
 // Pricing
-export { computePrices, defaultPricingPolicy } from "./pricing";
-export type { PricingPolicy } from "./pricing";
+export {
+  computePrices,
+  computeRelativePrices,
+  defaultPricingPolicy,
+  seasonAnchoredPricingPolicy,
+  relativePricingPolicy,
+} from "./pricing";
+export type { PricingPolicy, RelativePricingPolicy } from "./pricing";
 
 // Events
 export type {

@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { db, schema } from "@draftgg/db";
 import { eq, and, desc, inArray, sql } from "drizzle-orm";
-import { registry, defaultPricingPolicy } from "@draftgg/core";
+import { registry, relativePricingPolicy } from "@draftgg/core";
 
 export const catalogRoutes = new Hono();
 
@@ -77,7 +77,7 @@ catalogRoutes.get("/api/games/:gameId/players", async (c) => {
       teamRegion: schema.teams.region,
       // Unpriced players fall back to base price (kept in sync with lineup save)
       price: matchdayId
-        ? sql<number>`coalesce(${schema.playerPrices.price}, ${defaultPricingPolicy.basePrice})`
+        ? sql<number>`coalesce(${schema.playerPrices.price}, ${relativePricingPolicy.basePrice})`
         : sql<null>`NULL`,
       previousPrice: matchdayId ? schema.playerPrices.previousPrice : sql<null>`NULL`,
       avgPoints: scoreAgg.avgPoints,

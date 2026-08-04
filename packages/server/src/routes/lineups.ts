@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { db, schema } from "@draftgg/db";
 import { eq, and, desc, inArray } from "drizzle-orm";
 import { getUser } from "./auth";
-import { registry, defaultPricingPolicy } from "@draftgg/core";
+import { registry, relativePricingPolicy } from "@draftgg/core";
 
 export const lineupRoutes = new Hono();
 
@@ -121,7 +121,7 @@ lineupRoutes.post("/api/lineups", async (c) => {
   const pricedSlots = slots.map((s: { playerId: string | null }) => ({
     ...s,
     priceAtLock: s.playerId
-      ? (priceByPlayer.get(s.playerId) ?? defaultPricingPolicy.basePrice)
+      ? (priceByPlayer.get(s.playerId) ?? relativePricingPolicy.basePrice)
       : 0,
   }));
 

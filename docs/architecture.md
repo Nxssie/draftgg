@@ -114,10 +114,8 @@ the DB has rows for foreign keys while `GET /api/games` still serves the in-memo
 ### The LoL plugin
 
 **Roster shape** (`game-lol/src/roster-shape.ts`): 5 slots — `top`, `jungle`, `mid`, `adc`,
-`support` — a **budget of 250 credits**, `captainSlotRequired: true`, `maxPlayersPerTeam: 5`.
-The numbers are deliberate: five base-priced players cost exactly 250, so a full baseline team fits
-and any upgrade forces a compensating downgrade. `maxPlayersPerTeam` equals the slot count on
-purpose — drafting an entire real team is allowed.
+`support` — a **budget of 300 credits**, `captainSlotRequired: true`, `maxPlayersPerTeam: 5`.
+`maxPlayersPerTeam` equals the slot count on purpose — drafting an entire real team is allowed.
 
 **Ruleset** (`rule-set.ts`, version 1, `captainMultiplier: 1.5`): 18 rules. Kills 2.0, deaths -0.5,
 assists 1.0, CS 0.02, gold 0.001, turrets 1.0, dragons 2.0, barons 3.0, vision score 0.1, wards
@@ -161,22 +159,35 @@ just produces the correct number again, and bumps `revision`.
 
 `core/src/pricing.ts`. Prices are abstract credits, never money.
 
-`defaultPricingPolicy` (version 1): `basePrice: 50`, `floorPrice: 20`, `ceilingPrice: 100`,
-`formWindow: 3`.
+All three policies share `basePrice: 50`, `floorPrice: 20`, `ceilingPrice: 100`, `formWindow: 3`.
 
-Two entry points, both anchored on the same neutral point of **113 points per gameweek** (calibrated
-against real LoL esports data, where the observed range is roughly 25–436):
+**`relativePricingPolicy` (version 3, active).** Price is the player's percentile rank within the
+game's whole player pool, mapped linearly onto `[floorPrice, ceilingPrice]`, instead of anchored to
+an absolute score:
 
-- **`compute(recentScores, currentPrice)`** — week-to-week movement. Takes the average of the last
-  3 gameweek scores, derives `multiplier = 1 + (avg - 113) * 0.003`, applies it to the *current*
-  price, clamps to `[20, 100]`. An empty score list leaves the price untouched.
-- **`seedPrice(seasonScores)`** — the initial price for a player who has none, from their average
-  over the **last 365 days** of finalized gameweeks, applied to `basePrice`. An unknown player
-  starts at 50; a consistently strong year starts higher.
+- Blends the season-long average (last 365 days of finalized gameweeks, weight 0.75) with recent
+  form (last 3 gameweeks, weight 0.25) — same blend as v2 — then ranks every player's blended score
+  against the rest of the pool and maps the rank to a price. Players with no score data at all keep
+  `basePrice` and are excluded from the ranking so they don't skew it.
+- `computeRelativePrices(players, policy, nextMatchdayId)` prices the whole batch at once (ranking
+  requires every player's score), unlike `computePrices`, which prices one player at a time.
+- v1 and v2 anchor to a fixed neutral score of **113 points per gameweek** (calibrated against real
+  LoL esports data, observed range roughly 25–436). That constant compresses real prices into a
+  narrow band, since most players' averages sit close to it — floor and ceiling become practically
+  unreachable. Ranking against the pool instead guarantees the worst performers always land near
+  the floor and the best always land near the ceiling, so a full lineup always requires trading
+  stars for value picks.
 
-`computePrices(players, policy, nextMatchdayId)` maps a batch and records `previousPrice` so the UI
-can show a trend arrow. Note the awkward signature — `policy` has a default but is followed by a
-required argument, so all three must always be passed.
+**`seasonAnchoredPricingPolicy` (version 2, frozen)** and **`defaultPricingPolicy` (version 1,
+frozen)** are kept for reference and pinned by tests; neither is wired into `price-recalc.ts`. v2
+anchored the blended score to `basePrice` (fixing v1's random walk over the current price) but was
+superseded by v3 before it ever priced a real gameweek — do not use it for new matchdays. v1 applied
+the form multiplier to the *current* price and only consulted the season average in `seedPrice`.
+
+`computePrices(players, policy, nextMatchdayId)` (v1/v2) maps a batch and records `previousPrice` so
+the UI can show a trend arrow; `computeRelativePrices` does the same for v3. Note `computePrices`'s
+awkward signature — `policy` has a default but is followed by a required argument, so all three
+must always be passed.
 
 Prices are written per `(playerId, matchdayId)`, so a lineup's cost is fixed by the prices in effect
 for that gameweek (`lineup_slots.priceAtLock`) and is never retroactively repriced.
