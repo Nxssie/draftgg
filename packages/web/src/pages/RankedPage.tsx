@@ -137,10 +137,10 @@ export function RankedPage() {
 
       {/* Table */}
       {!loading && data && data.entries.length > 0 && (
-        <div className="rounded-2xl border overflow-hidden"
+        <div className="rounded-2xl border"
           style={{ background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.055)" }}>
           {/* Column headers */}
-          <div className="grid grid-cols-[44px_1fr_108px_140px_40px] items-center gap-4 px-5 py-3 border-b"
+          <div className="grid grid-cols-[44px_1fr_108px_140px_40px] items-center gap-4 px-5 py-3 border-b rounded-t-2xl"
             style={{ borderColor: "rgba(255,255,255,0.055)" }}>
             <span className="text-[10px] uppercase tracking-[0.14em]" style={{ color: "rgba(190,197,204,0.28)" }}>#</span>
             <span className="text-[10px] uppercase tracking-[0.14em]" style={{ color: "rgba(190,197,204,0.28)" }}>Player</span>
@@ -155,7 +155,7 @@ export function RankedPage() {
             const podium = PODIUM[e.rank];
             return (
               <div key={`${e.account.gameName}#${e.account.tagLine}`}
-                className="grid grid-cols-[44px_1fr_108px_140px_40px] items-center gap-4 px-5 py-3 border-b last:border-b-0"
+                className="grid grid-cols-[44px_1fr_108px_140px_40px] items-center gap-4 px-5 py-3 border-b last:border-b-0 last:rounded-b-2xl"
                 style={podium
                   ? { borderColor: "rgba(255,255,255,0.035)", background: podium.tint }
                   : { borderColor: "rgba(255,255,255,0.035)" }}>
