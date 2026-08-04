@@ -188,15 +188,18 @@ the match isn't one of the caller's, `503` if personal tracking isn't configured
 **`GET /api/leaderboards/ranked`** → `{ gameId, queue, queues, entries: [...] }` · public
 The ranked ladder of users who linked a game account. Query: `gameId?` (default `lol`),
 `queue?` (default the game's first ranked queue). `queues` lists the game's ladders
-(e.g. `RANKED_SOLO_5x5`, `RANKED_FLEX_SR`) for building the filter UI; entries carry the
-user's display fields, the Riot ID, `tier`/`division`/`leaguePoints`, `wins`/`losses` and
-`updatedAt`, ordered by rank (tier → division → LP, `rank` is positional). Errors: `400`
-unknown queue, `404` unknown game or game without a ranked ladder.
+(e.g. `RANKED_SOLO_5x5`, `RANKED_FLEX_SR`) for building the filter UI; entries carry the Riot
+ID (`account.gameName`/`tagLine`/`platform`/`profileIconId`), `tier`/`division`/`leaguePoints`,
+`wins`/`losses` and `updatedAt`, ordered by rank (tier → division → LP, `rank` is positional).
+Deliberately **no linked-user fields** (Discord identity) — this endpoint is public, the
+summoner icon (`profileIconId`, resolved client-side against ddragon) is the only avatar.
+Errors: `400` unknown queue, `404` unknown game or game without a ranked ladder.
 
 **`GET /api/leaderboards/ranked/players/:puuid`** → public
-Current standing, LP history (`history`, query `days?` — one of `7`/`30`/`60`/`90`, default
-`30`) and `rankedMatches` (chronological W/L scoped to `queue?` within the `days` window, for
-the win-rate chart). `404` unknown game/player/queue. Match history is **not** bundled here —
+Current standing, `account` (Riot ID + `profileIconId`, no Discord fields), LP history
+(`history`, query `days?` — one of `7`/`30`/`60`/`90`, default `30`) and `rankedMatches`
+(chronological W/L scoped to `queue?` within the `days` window, for the win-rate chart). `404`
+unknown game/player/queue. Match history is **not** bundled here —
 the page fetches it independently from the route below so a queue filter change doesn't
 reload standing/LP/win-rate too.
 

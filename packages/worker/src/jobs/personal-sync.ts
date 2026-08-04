@@ -167,6 +167,24 @@ export async function syncRankedStandings(
   const provider = registry.getPlugin(account.gameId).personalProvider;
   if (!provider) return;
 
+  // Cosmetic — a summoner-v4 failure must not block the standings sync.
+  try {
+    const iconId = await provider.fetchProfileIconId?.({ puuid: account.puuid, platform: account.platform });
+    if (iconId) {
+      await db
+        .update(schema.linkedGameAccounts)
+        .set({ profileIconId: iconId })
+        .where(
+          and(
+            eq(schema.linkedGameAccounts.puuid, account.puuid),
+            eq(schema.linkedGameAccounts.gameId, account.gameId),
+          ),
+        );
+    }
+  } catch (err) {
+    console.warn(`⚠️ profile icon refresh failed for puuid ${account.puuid}:`, err);
+  }
+
   const standings = await provider.fetchRankedStandings({
     puuid: account.puuid,
     platform: account.platform,

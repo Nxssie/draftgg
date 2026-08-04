@@ -258,7 +258,7 @@ export function buildAdminRoutes(queue: QueuePort): Hono {
       .select({
         userId: schema.users.id,
         displayName: schema.users.displayName,
-        avatarUrl: schema.users.avatarUrl,
+        profileIconId: schema.linkedGameAccounts.profileIconId,
         gameId: schema.linkedGameAccounts.gameId,
         platform: schema.linkedGameAccounts.platform,
         region: schema.linkedGameAccounts.region,

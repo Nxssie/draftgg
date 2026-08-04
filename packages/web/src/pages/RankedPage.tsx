@@ -2,12 +2,14 @@ import { useState, useEffect, useCallback } from "react";
 import { Link } from "react-router-dom";
 import { TierBadge, TIER_COLORS } from "../components/TierBadge";
 import { ArrowUpRightIcon } from "../components/icons";
+import { useDdragonVersion } from "../components/RiotIcons";
 
 type RankedEntry = {
   rank: number;
   puuid: string;
-  user: { username: string; displayName: string; avatarUrl: string | null };
-  account: { gameName: string; tagLine: string; platform: string };
+  // Summoner identity only — the ranked ladder is public, so the linked
+  // Discord account (avatar/display name) is deliberately never exposed here.
+  account: { gameName: string; tagLine: string; platform: string; profileIconId: number | null };
   tier: string;
   division: string;
   leaguePoints: number;
@@ -62,6 +64,7 @@ export function RankedPage() {
   const [queue, setQueue] = useState<string | null>(null);
   const [data, setData] = useState<RankedData | null>(null);
   const [loading, setLoading] = useState(true);
+  const ddragonVersion = useDdragonVersion();
 
   useEffect(() => {
     setLoading(true);
@@ -167,21 +170,24 @@ export function RankedPage() {
                   </span>
                 )}
                 <div className="flex items-center gap-3 min-w-0">
-                  {e.user.avatarUrl ? (
-                    <img src={e.user.avatarUrl} alt={e.user.displayName} className="w-8 h-8 rounded-full shrink-0"
+                  {e.account.profileIconId && ddragonVersion ? (
+                    <img
+                      src={`https://ddragon.leagueoflegends.com/cdn/${ddragonVersion}/img/profileicon/${e.account.profileIconId}.png`}
+                      alt={e.account.gameName} className="w-8 h-8 rounded-full shrink-0"
                       style={{ outline: "1px solid rgba(213,185,204,0.2)" }} />
                   ) : (
                     <div className="w-8 h-8 rounded-full flex items-center justify-center text-[11px] font-medium border shrink-0"
                       style={{ background: "rgba(213,185,204,0.1)", borderColor: "rgba(213,185,204,0.2)", color: "#d5b9cc" }}>
-                      {e.user.displayName[0]?.toUpperCase()}
+                      {e.account.gameName[0]?.toUpperCase()}
                     </div>
                   )}
                   <div className="min-w-0">
-                    <p className="text-[14px] truncate" style={{ color: "#d2d5d8" }}>{e.user.displayName}</p>
-                    <p className="text-[11px] truncate" style={{ color: "rgba(190,197,204,0.3)" }}>
+                    <p className="text-[14px] truncate" style={{ color: "#d2d5d8" }}>
                       {e.account.gameName}
-                      <span style={{ color: "rgba(210,213,216,0.25)" }}>#{e.account.tagLine}</span>
-                      {" · "}{e.account.platform.toUpperCase()}
+                      <span style={{ color: "rgba(210,213,216,0.3)" }}>#{e.account.tagLine}</span>
+                    </p>
+                    <p className="text-[11px] truncate" style={{ color: "rgba(190,197,204,0.3)" }}>
+                      {e.account.platform.toUpperCase()}
                     </p>
                   </div>
                 </div>
@@ -196,8 +202,8 @@ export function RankedPage() {
                 </div>
                 <Link
                   to={`/ranked/players/${e.puuid}?queue=${queue ?? queues[0].id}`}
-                  aria-label={`View ${e.user.displayName}'s profile`}
-                  title={`View ${e.user.displayName}'s profile`}
+                  aria-label={`View ${e.account.gameName}'s profile`}
+                  title={`View ${e.account.gameName}'s profile`}
                   className="w-9 h-9 -mr-2 rounded-lg flex items-center justify-center transition-colors hover:bg-white/[0.05]"
                   style={{ color: "rgba(190,197,204,0.25)" }}
                 >

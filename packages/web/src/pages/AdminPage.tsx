@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useDdragonVersion } from "../components/RiotIcons";
 
 const PLATFORMS = [
   { id: "euw1", label: "EUW" },
@@ -32,7 +33,7 @@ type ImportResult = {
 type TrackedPlayer = {
   userId: string;
   displayName: string;
-  avatarUrl: string | null;
+  profileIconId: number | null;
   gameId: string;
   platform: string;
   region: string;
@@ -66,6 +67,7 @@ export function AdminPage() {
   const [submitting, setSubmitting] = useState(false);
   const [players, setPlayers] = useState<TrackedPlayer[]>([]);
   const [playersLoading, setPlayersLoading] = useState(true);
+  const ddragonVersion = useDdragonVersion();
   const [confirmPuuid, setConfirmPuuid] = useState<string | null>(null);
 
   const loadPlayers = () => {
@@ -272,13 +274,15 @@ export function AdminPage() {
                 className="flex items-center justify-between rounded-2xl px-5 py-3 border"
                 style={{ background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.055)" }}>
                 <div className="flex items-center gap-3 min-w-0">
-                  {p.avatarUrl ? (
-                    <img src={p.avatarUrl} alt={p.displayName} className="w-8 h-8 rounded-full shrink-0"
+                  {p.profileIconId && ddragonVersion ? (
+                    <img
+                      src={`https://ddragon.leagueoflegends.com/cdn/${ddragonVersion}/img/profileicon/${p.profileIconId}.png`}
+                      alt={p.gameName} className="w-8 h-8 rounded-full shrink-0"
                       style={{ outline: "1px solid rgba(213,185,204,0.2)" }} />
                   ) : (
                     <div className="w-8 h-8 rounded-full flex items-center justify-center text-[11px] font-medium border shrink-0"
                       style={{ background: "rgba(213,185,204,0.1)", borderColor: "rgba(213,185,204,0.2)", color: "#d5b9cc" }}>
-                      {p.displayName[0]?.toUpperCase()}
+                      {p.gameName[0]?.toUpperCase()}
                     </div>
                   )}
                   <div className="min-w-0">

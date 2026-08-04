@@ -82,39 +82,13 @@ export async function importRankedPlayer(input: {
     });
   }
 
+  // Also refreshes linkedGameAccounts.profileIconId — the summoner icon shown
+  // on public ranked pages, never the (possibly absent) Discord avatar.
   await syncRankedStandings({
     puuid: resolved.puuid,
     gameId: "lol",
     platform: resolved.platform,
   });
-
-  // Unbound users get the game's own profile icon as avatar (Discord is null).
-  // Runs on re-imports too, so previously imported ghosts pick it up.
-  const [owner] = await db
-    .select({ discordId: schema.users.discordId, avatarUrl: schema.users.avatarUrl })
-    .from(schema.users)
-    .where(eq(schema.users.id, userId))
-    .limit(1);
-  if (owner && owner.discordId === null && owner.avatarUrl === null) {
-    const iconId = await provider.fetchProfileIconId?.({
-      puuid: resolved.puuid,
-      platform: resolved.platform,
-    });
-    if (iconId) {
-      try {
-        const res = await fetch("https://ddragon.leagueoflegends.com/api/versions.json");
-        const versions = (await res.json()) as string[];
-        if (versions[0]) {
-          await db
-            .update(schema.users)
-            .set({ avatarUrl: `https://ddragon.leagueoflegends.com/cdn/${versions[0]}/img/profileicon/${iconId}.png` })
-            .where(eq(schema.users.id, userId));
-        }
-      } catch {
-        // The icon is cosmetic — a ddragon failure must not fail the import.
-      }
-    }
-  }
 
   const standings = await db
     .select({

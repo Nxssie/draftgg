@@ -93,6 +93,8 @@ leaderboardRoutes.get("/api/leaderboards/ranked", async (c) => {
     return c.json({ error: `Unknown queue: ${queue}` }, 400);
   }
 
+  // No users join: public ranked pages show the summoner identity only —
+  // never the linked Discord account (avatar/display name).
   const rows = await db
     .select({
       puuid: schema.rankedStandings.puuid,
@@ -102,20 +104,16 @@ leaderboardRoutes.get("/api/leaderboards/ranked", async (c) => {
       wins: schema.rankedStandings.wins,
       losses: schema.rankedStandings.losses,
       updatedAt: schema.rankedStandings.updatedAt,
-      userId: schema.linkedGameAccounts.userId,
       gameName: schema.linkedGameAccounts.gameName,
       tagLine: schema.linkedGameAccounts.tagLine,
       platform: schema.linkedGameAccounts.platform,
-      username: schema.users.username,
-      displayName: schema.users.displayName,
-      avatarUrl: schema.users.avatarUrl,
+      profileIconId: schema.linkedGameAccounts.profileIconId,
     })
     .from(schema.rankedStandings)
     .innerJoin(
       schema.linkedGameAccounts,
       eq(schema.rankedStandings.puuid, schema.linkedGameAccounts.puuid),
     )
-    .innerJoin(schema.users, eq(schema.linkedGameAccounts.userId, schema.users.id))
     .where(
       and(
         eq(schema.rankedStandings.gameId, gameId),
@@ -134,15 +132,11 @@ leaderboardRoutes.get("/api/leaderboards/ranked", async (c) => {
   const entries = rows.map((row, i) => ({
     rank: i + 1,
     puuid: row.puuid,
-    user: {
-      username: row.username,
-      displayName: row.displayName,
-      avatarUrl: row.avatarUrl,
-    },
     account: {
       gameName: row.gameName,
       tagLine: row.tagLine,
       platform: row.platform,
+      profileIconId: row.profileIconId,
     },
     tier: row.tier,
     division: row.rank,
@@ -198,16 +192,6 @@ leaderboardRoutes.get("/api/leaderboards/ranked/players/:puuid", async (c) => {
     )
     .limit(1);
   if (!account) return c.json({ error: "Player not found" }, 404);
-
-  const [user] = await db
-    .select({
-      username: schema.users.username,
-      displayName: schema.users.displayName,
-      avatarUrl: schema.users.avatarUrl,
-    })
-    .from(schema.users)
-    .where(eq(schema.users.id, account.userId))
-    .limit(1);
 
   const [standing] = await db
     .select({
@@ -277,13 +261,13 @@ leaderboardRoutes.get("/api/leaderboards/ranked/players/:puuid", async (c) => {
     gameId,
     queue,
     queues,
-    user: user ?? null,
     account: {
       gameName: account.gameName,
       tagLine: account.tagLine,
       platform: account.platform,
       region: account.region,
       lastSyncAt: account.lastSyncAt,
+      profileIconId: account.profileIconId,
     },
     standing: standing ?? null,
     history,

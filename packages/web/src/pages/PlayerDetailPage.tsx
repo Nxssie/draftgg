@@ -25,8 +25,16 @@ type PlayerData = {
   gameId: string;
   queue: string;
   queues: { id: string; label: string }[];
-  user: { username: string; displayName: string; avatarUrl: string | null } | null;
-  account: { gameName: string; tagLine: string; platform: string; region: string; lastSyncAt: number | null };
+  // Summoner identity only — this page is public, so the linked Discord
+  // account (avatar/display name) is deliberately never exposed here.
+  account: {
+    gameName: string;
+    tagLine: string;
+    platform: string;
+    region: string;
+    lastSyncAt: number | null;
+    profileIconId: number | null;
+  };
   standing: { tier: string; rank: string; leaguePoints: number; wins: number; losses: number; updatedAt: number } | null;
   history: HistoryPoint[];
   rankedMatches: RankedResult[];
@@ -499,8 +507,6 @@ export function PlayerDetailPage() {
     );
   }
 
-  const displayName = data.user?.displayName ?? data.account.gameName;
-
   return (
     <div className="space-y-8">
       <Link to="/ranked" className="text-[12px] transition-colors" style={{ color: "rgba(190,197,204,0.3)" }}>
@@ -510,23 +516,24 @@ export function PlayerDetailPage() {
       {/* Header */}
       <div className="border-b pb-6" style={{ borderColor: "rgba(255,255,255,0.055)" }}>
         <div className="flex items-center gap-4">
-          {data.user?.avatarUrl ? (
-            <img src={data.user.avatarUrl} alt={displayName} className="w-12 h-12 rounded-full shrink-0"
+          {data.account.profileIconId && ddragonVersion ? (
+            <img
+              src={`https://ddragon.leagueoflegends.com/cdn/${ddragonVersion}/img/profileicon/${data.account.profileIconId}.png`}
+              alt={data.account.gameName} className="w-12 h-12 rounded-full shrink-0"
               style={{ outline: "1px solid rgba(213,185,204,0.2)" }} />
           ) : (
             <div className="w-12 h-12 rounded-full flex items-center justify-center text-lg font-medium border shrink-0"
               style={{ background: "rgba(213,185,204,0.1)", borderColor: "rgba(213,185,204,0.2)", color: "#d5b9cc" }}>
-              {displayName.charAt(0).toUpperCase()}
+              {data.account.gameName.charAt(0).toUpperCase()}
             </div>
           )}
           <div className="min-w-0">
             <h1 className="text-2xl xl:text-3xl font-semibold tracking-tight truncate" style={{ color: "#d2d5d8" }}>
-              {displayName}
+              {data.account.gameName}
+              <span style={{ color: "rgba(210,213,216,0.3)" }}>#{data.account.tagLine}</span>
             </h1>
             <p className="text-[12px] mt-0.5 truncate" style={{ color: "rgba(190,197,204,0.35)" }}>
-              {data.account.gameName}
-              <span style={{ color: "rgba(210,213,216,0.25)" }}>#{data.account.tagLine}</span>
-              {" · "}{data.account.platform.toUpperCase()}
+              {data.account.platform.toUpperCase()}
               {data.account.lastSyncAt && (
                 <>{" · Synced "}{formatRelative(data.account.lastSyncAt)}</>
               )}

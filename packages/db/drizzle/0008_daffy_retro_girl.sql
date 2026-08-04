@@ -1,0 +1,1 @@
+ALTER TABLE "linked_game_accounts" ADD COLUMN "profile_icon_id" integer;

@@ -386,6 +386,10 @@ export const linkedGameAccounts = pgTable(
     tagLine: text("tag_line").notNull(),
     puuid: text("puuid").notNull(),
     lastSyncAt: integer("last_sync_at"), // null = never synced (initial backfill pending)
+    // Summoner icon (summoner-v4), refreshed on every sync. Deliberately
+    // separate from users.avatarUrl (the Discord avatar) — public ranked
+    // pages show this, never the linked user's Discord identity.
+    profileIconId: integer("profile_icon_id"),
     linkedAt: integer("linked_at").notNull().$defaultFn(() => Math.floor(Date.now() / 1000)),
   },
   (t) => [
