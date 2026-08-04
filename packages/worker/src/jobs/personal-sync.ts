@@ -39,6 +39,7 @@ export async function personalAccountSyncJob(
   userId: string,
   gameId: string,
   platform: string,
+  opts: { forceLpSnapshot?: boolean } = {},
 ): Promise<void> {
   const provider = registry.getPlugin(gameId).personalProvider;
   if (!provider) {
@@ -123,7 +124,7 @@ export async function personalAccountSyncJob(
   // Ranked standings refresh: a league-v4 failure must not block the match
   // sync progress (lastSyncAt advances regardless).
   try {
-    await syncRankedStandings(account);
+    await syncRankedStandings(account, { forceSnapshot: opts.forceLpSnapshot });
   } catch (err) {
     console.warn(`⚠️ ranked standings sync failed for ${account.gameName}#${account.tagLine}:`, err);
   }
@@ -148,12 +149,21 @@ export async function personalAccountSyncJob(
  * Refresh a linked account's ranked standings (league-v4 snapshot). Rows for
  * queues the account no longer has an entry in (e.g. decayed out of a
  * ladder) are dropped. Also used by import-ranked-player.
+ *
+ * LP history normally samples once per UTC day per queue (see below), so the
+ * Ladder Evolution chart doesn't visibly move on a same-day resync — a user
+ * who hits "Sync now" expects the chart to reflect it immediately, so an
+ * explicit force-sync (opts.forceSnapshot) bypasses that gate and always
+ * records a fresh point.
  */
-export async function syncRankedStandings(account: {
-  puuid: string;
-  gameId: string;
-  platform: string;
-}): Promise<void> {
+export async function syncRankedStandings(
+  account: {
+    puuid: string;
+    gameId: string;
+    platform: string;
+  },
+  opts: { forceSnapshot?: boolean } = {},
+): Promise<void> {
   const provider = registry.getPlugin(account.gameId).personalProvider;
   if (!provider) return;
 
@@ -241,8 +251,9 @@ export async function syncRankedStandings(account: {
       });
 
     // LP history: first sync of the UTC day records that day's ladder
-    // position. Wins/losses ride along for the tooltip.
-    if (!recordedToday.has(s.queueType)) {
+    // position, or any sync when explicitly force-synced. Wins/losses ride
+    // along for the tooltip.
+    if (opts.forceSnapshot || !recordedToday.has(s.queueType)) {
       await db
         .insert(schema.rankedLpHistory)
         .values({

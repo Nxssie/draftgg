@@ -99,12 +99,13 @@ queue.createWorker("personal-sync", async () => {
 });
 
 queue.createWorker("personal-account-sync", async (job) => {
-  const { userId, gameId, platform } = job.payload as {
+  const { userId, gameId, platform, force } = job.payload as {
     userId: string;
     gameId: string;
     platform: string;
+    force?: boolean;
   };
-  await personalAccountSyncJob(userId, gameId, platform);
+  await personalAccountSyncJob(userId, gameId, platform, { forceLpSnapshot: force });
 });
 
 queue.createWorker("leaderboard-refresh", async (job) => {

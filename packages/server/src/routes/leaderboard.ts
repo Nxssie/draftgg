@@ -388,7 +388,9 @@ leaderboardRoutes.post("/api/leaderboards/ranked/players/:puuid/update", async (
   await enqueue(
     "personal-account-sync",
     "personal.account.sync",
-    { userId: account.userId, gameId: account.gameId, platform: account.platform },
+    // force: true so the Ladder Evolution chart moves right away instead of
+    // waiting for tomorrow's daily LP snapshot.
+    { userId: account.userId, gameId: account.gameId, platform: account.platform, force: true },
     `personal-account-sync-${account.puuid}`,
   );
 

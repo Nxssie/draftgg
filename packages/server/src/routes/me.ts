@@ -118,7 +118,9 @@ meRoutes.post("/api/me/game-accounts/:platform/sync", async (c) => {
   await enqueue(
     "personal-account-sync",
     "personal.account.sync",
-    { userId: user.id, gameId, platform },
+    // force: true — a manual "Sync now" should move the Ladder Evolution
+    // chart right away, not wait for tomorrow's daily LP snapshot.
+    { userId: user.id, gameId, platform, force: true },
     `personal-account-sync-${account.puuid}`,
   );
 
