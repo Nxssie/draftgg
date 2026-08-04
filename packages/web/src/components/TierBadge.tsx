@@ -1,17 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
+import { TIER_COLORS } from "@/lib/tiers";
 
-export const TIER_COLORS: Record<string, string> = {
-  IRON: "#9aa5ab",
-  BRONZE: "#b08d57",
-  SILVER: "#c0c7cc",
-  GOLD: "#e3c565",
-  PLATINUM: "#6fd3c9",
-  EMERALD: "#5fd38a",
-  DIAMOND: "#7ea6f2",
-  MASTER: "#c07ef2",
-  GRANDMASTER: "#f27e7e",
-  CHALLENGER: "#f2e6c9",
-};
+export { TIER_COLORS };
 
 // Official rank emblem (per tier; the division has no image of its own —
 // it renders as text on the emblem). CommunityDragon hosts them since
@@ -76,7 +66,7 @@ function EmblemIcon({ tier, onError }: { tier: string; onError: () => void }) {
   }, [tierKey, onError]);
 
   if (!src) {
-    return <div className="h-12 w-20 rounded" style={{ background: "rgba(255,255,255,0.03)" }} />;
+    return <div className="h-12 w-20 rounded bg-muted" />;
   }
   // Fixed box so every tier has the same footprint — the art (transparent
   // PNG) keeps its natural aspect, centered, instead of varying in width.
@@ -95,7 +85,7 @@ export function TierBadge({ tier, division, leaguePoints }: { tier: string; divi
         <p className="text-[12px] font-semibold leading-none" style={{ color }}>
           {tier} {division}
         </p>
-        <p className="text-[10px] mt-1 font-mono" style={{ color: "rgba(190,197,204,0.4)" }}>
+        <p className="text-[10px] mt-1 font-mono text-fg-label">
           {leaguePoints} LP
         </p>
       </div>
@@ -105,13 +95,13 @@ export function TierBadge({ tier, division, leaguePoints }: { tier: string; divi
   return (
     <div className="relative group shrink-0 flex flex-col items-center gap-1">
       <EmblemIcon tier={tier} onError={handleBroken} />
-      <p className="text-[10px] font-mono leading-none" style={{ color: "rgba(190,197,204,0.4)" }}>
+      <p className="text-[10px] font-mono leading-none text-fg-label">
         {leaguePoints} LP
       </p>
       {/* The in-image division text is unreadable at this size; repeat it on hover */}
       <div
-        className="absolute left-1/2 top-full mt-2 -translate-x-1/2 z-20 whitespace-nowrap rounded-md border px-2.5 py-1 text-[11px] font-semibold opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity"
-        style={{ background: "#08080f", borderColor: `${color}40`, color, boxShadow: "0 8px 24px rgba(0,0,0,0.45)" }}
+        className="absolute left-1/2 top-full mt-2 -translate-x-1/2 z-20 whitespace-nowrap rounded-md border px-2.5 py-1 text-[11px] font-semibold opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity bg-background"
+        style={{ borderColor: `${color}40`, color, boxShadow: "0 8px 24px rgba(0,0,0,0.45)" }}
       >
         {tier} {division}
       </div>
