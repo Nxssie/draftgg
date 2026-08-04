@@ -36,7 +36,14 @@ export type {
   RosterEntry,
   StatsCapability,
   ProviderCapabilities,
+  PersonalMatch,
+  PersonalMatchProvider,
+  RankedStanding,
+  ResolveAccountInput,
+  ResolvedAccount,
 } from "./domain";
+
+export { AccountNotFoundError } from "./domain";
 
 // Registry
 export { GameRegistry, registry } from "./registry";

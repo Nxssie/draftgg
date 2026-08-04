@@ -205,7 +205,8 @@ export interface ScoreAuditLog {
 // ── Identity ─────────────────────────────────────────────
 export interface User {
   id: UserId;
-  discordId: string;
+  // Null until the user is bound to a Discord login (imported/tracked users).
+  discordId: string | null;
   username: string;
   displayName: string;
   avatarUrl: string | null;
@@ -335,6 +336,90 @@ export interface GamePlugin {
   readonly ruleSet: Omit<ScoringRuleSet, "id" | "createdAt">;
   readonly statsSchema: z.ZodType;
   providers: StatsProvider[];
+  readonly personalProvider?: PersonalMatchProvider;
+  /** Queues with a ranked ladder, for the ranked leaderboard filter. */
+  readonly rankedQueues?: readonly { id: string; label: string }[];
+  /** Higher = better rank; used to sort the ranked leaderboard. */
+  rankedSortScore?(standing: RankedStanding): number;
+  /**
+   * Maps a ranked queue id to the numeric queueId personal matches are
+   * tagged with, so match history can be filtered to the ranked ladder
+   * currently being viewed.
+   */
+  readonly rankedQueueMatchIds?: Readonly<Record<string, number>>;
   score(stats: Record<string, unknown>, ctx?: { isCaptain: boolean }): number;
   validateStats(data: unknown): Record<string, unknown>;
+}
+
+// ── Personal play (solo queue tracking) ─────────────────
+// A user's *own* matches, as opposed to pro-play data from StatsProvider.
+// One implementation per game (Riot API for LoL, Faceit for CS2, …).
+
+/** Thrown by PersonalMatchProvider.resolveAccount when the account doesn't exist. */
+export class AccountNotFoundError extends Error {
+  constructor(gameName: string, tagLine: string, platform: string) {
+    super(`Account not found: ${gameName}#${tagLine} (${platform})`);
+    this.name = "AccountNotFoundError";
+  }
+}
+
+export interface ResolveAccountInput {
+  gameName: string;
+  tagLine: string;
+  platform: string;
+}
+
+export interface ResolvedAccount {
+  puuid: string;
+  gameName: string;
+  tagLine: string;
+  platform: string;
+  /** Regional routing value derived from the platform (e.g. "europe"). */
+  region: string;
+}
+
+export interface PersonalMatch {
+  matchId: string;
+  puuid: string;
+  /** Unix seconds. */
+  playedAt: number;
+  durationSec: number;
+  patch: string;
+  queueId: number;
+  championId: number;
+  championName: string;
+  role: string;
+  win: boolean;
+  kills: number;
+  deaths: number;
+  assists: number;
+  items: number[];
+  perks: Record<string, unknown>;
+  /** Item purchases in chronological order; t = seconds from game start. */
+  itemEvents: { t: number; itemId: number }[];
+  stats: Record<string, unknown>;
+}
+
+export interface RankedStanding {
+  /** Provider queue id, e.g. "RANKED_SOLO_5x5". */
+  queueType: string;
+  /** Tier name as the provider reports it, e.g. "GOLD". */
+  tier: string;
+  /** Division "IV".."I"; apex tiers report "I". */
+  rank: string;
+  leaguePoints: number;
+  wins: number;
+  losses: number;
+}
+
+export interface PersonalMatchProvider {
+  readonly providerId: string;
+  /** Platforms this provider accepts (like StatsProvider.capabilities). */
+  readonly platforms: readonly string[];
+  resolveAccount(input: ResolveAccountInput): Promise<ResolvedAccount>;
+  fetchMatchIds(input: { puuid: string; platform: string; since?: number }): Promise<string[]>;
+  fetchPersonalMatch(input: { puuid: string; platform: string; matchId: string }): Promise<PersonalMatch>;
+  fetchRankedStandings(input: { puuid: string; platform: string }): Promise<RankedStanding[]>;
+  /** Profile icon id (e.g. Riot summoner-v4) if the game exposes one; null otherwise. */
+  fetchProfileIconId?(input: { puuid: string; platform: string }): Promise<number | null>;
 }
