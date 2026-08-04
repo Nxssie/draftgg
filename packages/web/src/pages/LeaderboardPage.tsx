@@ -1,5 +1,21 @@
 import { useState, useEffect } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
+import { PageHeader } from "@/components/PageHeader";
+import { DataTable, type Column } from "@/components/DataTable";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Input } from "@/components/ui/input";
+import {
+  AlertDialog,
+  AlertDialogTrigger,
+  AlertDialogContent,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogCancel,
+  AlertDialogAction,
+} from "@/components/ui/alert-dialog";
 
 type Entry = {
   userId: string;
@@ -20,6 +36,12 @@ type Matchday = {
 
 const rankColor: Record<number, string> = { 1: "#f2f1ec", 2: "#d2d5d8", 3: "#bec5cc" };
 
+const LEADERBOARD_COLUMNS: Column[] = [
+  { key: "rank", label: "#", width: "48px", numeric: true },
+  { key: "player", label: "Player", width: "1fr", padX: "px-4" },
+  { key: "points", label: "Pts", width: "96px", align: "right", numeric: true },
+];
+
 export function LeaderboardPage() {
   const { leagueId } = useParams<{ leagueId: string }>();
   const navigate = useNavigate();
@@ -32,7 +54,6 @@ export function LeaderboardPage() {
   const [matchdays, setMatchdays] = useState<Matchday[]>([]);
   const [selectedMatchdayId, setSelectedMatchdayId] = useState<string>("");
   const [isOwner, setIsOwner] = useState(false);
-  const [showDelete, setShowDelete] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
@@ -138,267 +159,176 @@ export function LeaderboardPage() {
 
   return (
     <div className="space-y-10">
-      {/* Header */}
-      <div
-        className="flex items-end justify-between border-b pb-6"
-        style={{ borderColor: "rgba(255,255,255,0.055)" }}
-      >
-        <div>
-          <Link
-            to="/leagues"
-            className="text-[12px] transition-colors"
-            style={{ color: "rgba(190,197,204,0.3)" }}
-          >
-            ← Leagues
-          </Link>
-          <h1
-            className="text-2xl xl:text-3xl font-semibold tracking-tight mt-2"
-            style={{ color: "#d2d5d8" }}
-          >
-            {loading && !leagueName ? "Leaderboard" : leagueName}
-          </h1>
-          <p className="text-[12px] mt-0.5" style={{ color: "rgba(190,197,204,0.35)" }}>
-            {label}
-          </p>
-        </div>
-
-        {activeMatchdayId ? (
-          <Link
-            to={`/leagues/${leagueId}/lineup/${activeMatchdayId}`}
-            className="px-4 py-2 rounded-xl text-[13px] border transition-all"
-            style={{
-              background: "rgba(213,185,204,0.08)",
-              borderColor: "rgba(213,185,204,0.2)",
-              color: "#d5b9cc",
-            }}
-          >
-            Build Lineup
-          </Link>
-        ) : !loading ? (
-          <span className="text-[12px]" style={{ color: "rgba(190,197,204,0.25)" }}>
-            No active matchday
-          </span>
-        ) : null}
-      </div>
+      <PageHeader
+        back={{ to: "/leagues", label: "Leagues" }}
+        title={loading && !leagueName ? "Leaderboard" : leagueName}
+        description={label}
+        action={
+          activeMatchdayId ? (
+            <Button
+              render={<Link to={`/leagues/${leagueId}/lineup/${activeMatchdayId}`} />}
+              nativeButton={false}
+              className="rounded-xl"
+            >
+              Build Lineup
+            </Button>
+          ) : !loading ? (
+            <span className="text-meta text-fg-ghost">No active matchday</span>
+          ) : null
+        }
+      />
 
       {/* Gameweek picker — grouped by split so GW numbers don't collide across splits */}
       {matchdays.length > 0 && (
-        <div className="space-y-3">
-          <button
-            onClick={() => switchMatchday("")}
-            className="px-3 py-1.5 rounded-xl text-[12px] border transition-all"
-            style={
-              selectedMatchdayId === ""
-                ? { background: "rgba(191,208,202,0.1)", borderColor: "rgba(191,208,202,0.25)", color: "#bfd0ca" }
-                : { background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.06)", color: "rgba(190,197,204,0.35)" }
-            }
-          >
+        <ToggleGroup
+          variant="secondary"
+          size="sm"
+          value={[selectedMatchdayId]}
+          onValueChange={(v) => switchMatchday(v[0] ?? "")}
+          className="flex-col items-start gap-3"
+        >
+          <ToggleGroupItem value="" className="border-white/[0.06]">
             Overall
-          </button>
+          </ToggleGroupItem>
           {splitGroups.map((group) => (
             <div key={group.splitSlug}>
-              <p
-                className="text-[10px] uppercase tracking-[0.15em] mb-1.5"
-                style={{ color: "rgba(190,197,204,0.25)" }}
-              >
+              <p className="mb-1.5 text-eyebrow uppercase tracking-eyebrow-sm text-fg-ghost">
                 {group.splitSlug}
               </p>
               <div className="flex flex-wrap gap-2">
                 {group.matchdays.map((md) => (
-                  <button
-                    key={md.id}
-                    onClick={() => switchMatchday(md.id)}
-                    className="px-3 py-1.5 rounded-xl text-[12px] border transition-all"
-                    style={
-                      selectedMatchdayId === md.id
-                        ? { background: "rgba(191,208,202,0.1)", borderColor: "rgba(191,208,202,0.25)", color: "#bfd0ca" }
-                        : { background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.06)", color: "rgba(190,197,204,0.35)" }
-                    }
-                  >
+                  <ToggleGroupItem key={md.id} value={md.id} className="border-white/[0.06]">
                     GW{md.gameweekNumber}
-                    {md.status !== "finalized" && (
-                      <span className="ml-1.5 text-[10px]" style={{ color: "rgba(213,185,204,0.45)" }}>
-                        ●
-                      </span>
-                    )}
-                  </button>
+                    {md.status !== "finalized" && <span className="ml-1.5 text-[10px] text-primary/45">●</span>}
+                  </ToggleGroupItem>
                 ))}
               </div>
             </div>
           ))}
-        </div>
+        </ToggleGroup>
       )}
 
       {/* Table */}
-      <div
-        className="rounded-2xl border overflow-hidden"
-        style={{ background: "rgba(255,255,255,0.015)", borderColor: "rgba(255,255,255,0.055)" }}
-      >
-        <div
-          className="grid grid-cols-[48px_1fr_96px] border-b"
-          style={{ borderColor: "rgba(255,255,255,0.05)" }}
-        >
-          <div className="px-5 py-3 text-[10px] uppercase tracking-[0.15em]" style={{ color: "rgba(190,197,204,0.25)" }}>#</div>
-          <div className="px-4 py-3 text-[10px] uppercase tracking-[0.15em]" style={{ color: "rgba(190,197,204,0.25)" }}>Player</div>
-          <div className="px-5 py-3 text-[10px] uppercase tracking-[0.15em] text-right" style={{ color: "rgba(190,197,204,0.25)" }}>Pts</div>
-        </div>
+      <DataTable columns={LEADERBOARD_COLUMNS}>
+        <DataTable.Header columns={LEADERBOARD_COLUMNS} />
 
         {loading ? (
           [...Array(5)].map((_, i) => (
-            <div
-              key={i}
-              className="grid grid-cols-[48px_1fr_96px] items-center"
-              style={{ borderBottom: i < 4 ? "1px solid rgba(255,255,255,0.04)" : "none" }}
-            >
-              <div className="px-5 py-4">
-                <div className="h-3 w-5 rounded animate-pulse" style={{ background: "rgba(255,255,255,0.06)" }} />
-              </div>
-              <div className="px-4 py-4 flex items-center gap-3">
-                <div className="w-7 h-7 rounded-full animate-pulse" style={{ background: "rgba(255,255,255,0.06)" }} />
-                <div className="h-3 w-24 rounded animate-pulse" style={{ background: "rgba(255,255,255,0.06)" }} />
-              </div>
-              <div className="px-5 py-4 flex justify-end">
-                <div className="h-3 w-10 rounded animate-pulse" style={{ background: "rgba(255,255,255,0.06)" }} />
-              </div>
-            </div>
+            <DataTable.Row key={i} isLast={i === 4}>
+              <DataTable.Cell col="rank">
+                <Skeleton className="h-3 w-5 rounded" />
+              </DataTable.Cell>
+              <DataTable.Cell col="player" className="flex items-center gap-3">
+                <Skeleton className="h-7 w-7 rounded-full" />
+                <Skeleton className="h-3 w-24 rounded" />
+              </DataTable.Cell>
+              <DataTable.Cell col="points" className="flex justify-end">
+                <Skeleton className="h-3 w-10 rounded" />
+              </DataTable.Cell>
+            </DataTable.Row>
           ))
         ) : entries.length === 0 ? (
           <div className="px-5 py-8 text-center">
-            <p className="text-[13px]" style={{ color: "rgba(190,197,204,0.3)" }}>
+            <p className="text-ui text-fg-subtle">
               No scores yet — build your lineup for the active matchday.
             </p>
           </div>
         ) : (
           entries.map((entry, i) => (
-            <div
-              key={entry.userId}
-              className="grid grid-cols-[48px_1fr_96px] items-center"
-              style={{ borderBottom: i < entries.length - 1 ? "1px solid rgba(255,255,255,0.04)" : "none" }}
-            >
-              <div
-                className="px-5 py-4 text-[13px] font-mono font-medium"
+            <DataTable.Row key={entry.userId} isLast={i === entries.length - 1}>
+              <DataTable.Cell
+                col="rank"
+                className="text-ui font-medium"
                 style={{ color: rankColor[entry.rank] ?? "rgba(190,197,204,0.25)" }}
               >
                 {String(entry.rank).padStart(2, "0")}
-              </div>
-              <div className="px-4 py-4 flex items-center gap-3">
-                {entry.avatarUrl ? (
-                  <img
-                    src={entry.avatarUrl}
+              </DataTable.Cell>
+              <DataTable.Cell col="player" className="flex items-center gap-3">
+                <Avatar className="size-7 after:hidden">
+                  <AvatarImage
+                    src={entry.avatarUrl ?? undefined}
                     alt={entry.username}
-                    className="w-7 h-7 rounded-full"
                     style={{ outline: "1px solid rgba(255,255,255,0.06)" }}
                   />
-                ) : (
-                  <div
-                    className="w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-medium border"
-                    style={{ background: "rgba(255,255,255,0.04)", borderColor: "rgba(255,255,255,0.07)", color: "#bec5cc" }}
-                  >
+                  <AvatarFallback className="border border-input bg-white/[0.04] text-[11px] font-medium text-text-2">
                     {(entry.displayName || entry.username)[0]?.toUpperCase()}
-                  </div>
-                )}
-                <span className="text-[13px]" style={{ color: "#bec5cc" }}>
-                  {entry.displayName || entry.username}
-                </span>
-              </div>
-              <div className="px-5 py-4 text-right">
-                <span
-                  className="text-[13px] font-mono font-medium"
-                  style={{ color: entry.rank === 1 ? "#d5b9cc" : "rgba(191,208,202,0.7)" }}
-                >
-                  {entry.totalPoints.toFixed(1)}
-                </span>
-              </div>
-            </div>
+                  </AvatarFallback>
+                </Avatar>
+                <span className="text-ui text-text-2">{entry.displayName || entry.username}</span>
+              </DataTable.Cell>
+              <DataTable.Cell
+                col="points"
+                className="text-ui font-medium"
+                style={{ color: entry.rank === 1 ? "var(--primary)" : "rgba(191,208,202,0.7)" }}
+              >
+                {entry.totalPoints.toFixed(1)}
+              </DataTable.Cell>
+            </DataTable.Row>
           ))
         )}
-      </div>
+      </DataTable>
 
       {/* Danger zone — owner only */}
       {isOwner && (
-        <div
-          className="rounded-2xl p-6 border"
-          style={{ background: "rgba(213,120,120,0.03)", borderColor: "rgba(213,120,120,0.16)" }}
-        >
-          <p
-            className="text-[10px] uppercase tracking-[0.18em] mb-1"
-            style={{ color: "rgba(213,120,120,0.55)" }}
-          >
-            Danger Zone
-          </p>
-          <div className="flex items-center justify-between gap-4 mt-3">
-            <p className="text-[12px]" style={{ color: "rgba(190,197,204,0.4)" }}>
+        <div className="rounded-2xl border border-destructive/[0.16] bg-destructive/[0.03] p-6">
+          <p className="mb-1 text-[10px] uppercase tracking-eyebrow text-destructive/[0.55]">Danger Zone</p>
+          <div className="mt-3 flex items-center justify-between gap-4">
+            <p className="text-meta text-fg-label">
               Permanently delete this league, its lineups, and all scores. This cannot be undone.
             </p>
-            <button
-              onClick={() => { setShowDelete(true); setDeleteConfirmText(""); setDeleteError(""); }}
-              className="shrink-0 px-4 py-2 rounded-xl text-[12px] border transition-all"
-              style={{ background: "rgba(213,120,120,0.08)", borderColor: "rgba(213,120,120,0.25)", color: "#e0a0a0" }}
+            <AlertDialog
+              onOpenChange={(open) => {
+                if (open) {
+                  setDeleteConfirmText("");
+                  setDeleteError("");
+                }
+              }}
             >
-              Delete League
-            </button>
-          </div>
-        </div>
-      )}
+              <AlertDialogTrigger render={<Button variant="destructive" className="shrink-0 rounded-xl text-meta" />}>
+                Delete League
+              </AlertDialogTrigger>
+              <AlertDialogContent className="border-destructive-line">
+                <div>
+                  <p className="mb-1 text-[10px] uppercase tracking-eyebrow text-destructive/[0.55]">
+                    This cannot be undone
+                  </p>
+                  <AlertDialogTitle className="mb-4 text-lg font-semibold tracking-tight text-foreground">
+                    Delete "{leagueName}"?
+                  </AlertDialogTitle>
+                  <AlertDialogDescription className="mb-4 text-meta text-fg-label">
+                    All members, lineups, and scores in this league will be permanently deleted. Type{" "}
+                    <span className="font-mono text-foreground">{leagueName}</span> to confirm.
+                  </AlertDialogDescription>
+                  <Input
+                    value={deleteConfirmText}
+                    onChange={(e) => setDeleteConfirmText(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && handleDelete()}
+                    autoFocus
+                    className="mb-4 rounded-xl border-destructive/[0.2] py-2.5"
+                  />
 
-      {/* Delete confirmation modal */}
-      {showDelete && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          style={{ background: "rgba(0,0,0,0.6)", backdropFilter: "blur(8px)" }}
-          onClick={(e) => e.target === e.currentTarget && !deleting && setShowDelete(false)}
-        >
-          <div
-            className="w-full max-w-sm rounded-2xl p-7 border"
-            style={{ background: "rgba(12,13,14,0.95)", borderColor: "rgba(213,120,120,0.25)" }}
-          >
-            <p
-              className="text-[10px] uppercase tracking-[0.18em] mb-1"
-              style={{ color: "rgba(213,120,120,0.55)" }}
-            >
-              This cannot be undone
-            </p>
-            <h2 className="text-lg font-semibold tracking-tight mb-4" style={{ color: "#d2d5d8" }}>
-              Delete "{leagueName}"?
-            </h2>
-            <p className="text-[12px] mb-4" style={{ color: "rgba(190,197,204,0.4)" }}>
-              All members, lineups, and scores in this league will be permanently deleted. Type{" "}
-              <span className="font-mono" style={{ color: "#d2d5d8" }}>{leagueName}</span> to confirm.
-            </p>
-            <input
-              type="text"
-              value={deleteConfirmText}
-              onChange={(e) => setDeleteConfirmText(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && handleDelete()}
-              autoFocus
-              className="w-full rounded-xl px-4 py-2.5 text-[13px] focus:outline-none transition-all border mb-4"
-              style={{ background: "rgba(255,255,255,0.03)", borderColor: "rgba(213,120,120,0.2)", color: "#d2d5d8" }}
-            />
+                  {deleteError && (
+                    <p className="mb-4 text-meta text-destructive-text-legacy" role="alert">
+                      {deleteError}
+                    </p>
+                  )}
 
-            {deleteError && (
-              <p className="mb-4 text-[12px]" style={{ color: "rgba(255,120,120,0.8)" }}>
-                {deleteError}
-              </p>
-            )}
-
-            <div className="flex gap-3">
-              <button
-                onClick={() => setShowDelete(false)}
-                disabled={deleting}
-                className="flex-1 py-2.5 rounded-xl text-[13px] border transition-all disabled:opacity-40"
-                style={{ background: "transparent", borderColor: "rgba(255,255,255,0.07)", color: "rgba(210,213,216,0.4)" }}
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleDelete}
-                disabled={deleting || deleteConfirmText !== leagueName}
-                className="flex-1 py-2.5 rounded-xl text-[13px] border transition-all disabled:opacity-30 disabled:cursor-not-allowed"
-                style={{ background: "rgba(213,120,120,0.12)", borderColor: "rgba(213,120,120,0.3)", color: "#e0a0a0" }}
-              >
-                {deleting ? "Deleting…" : "Delete Permanently"}
-              </button>
-            </div>
+                  <div className="flex gap-3">
+                    <AlertDialogCancel disabled={deleting} className="flex-1 rounded-xl border-input py-2.5">
+                      Cancel
+                    </AlertDialogCancel>
+                    <AlertDialogAction
+                      variant="destructive"
+                      onClick={handleDelete}
+                      disabled={deleting || deleteConfirmText !== leagueName}
+                      className="flex-1 rounded-xl border-destructive/[0.3] bg-destructive/[0.12] py-2.5"
+                    >
+                      {deleting ? "Deleting…" : "Delete Permanently"}
+                    </AlertDialogAction>
+                  </div>
+                </div>
+              </AlertDialogContent>
+            </AlertDialog>
           </div>
         </div>
       )}
