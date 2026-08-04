@@ -184,6 +184,16 @@ export function buildAdminRoutes(queue: QueuePort): Hono {
     return c.json({ ok: true, ...result });
   });
 
+  // Full Oracle's Elixir sync: download the season CSV from Drive + import.
+  app.post("/admin/oracle-elixir-sync", async (c) => {
+    await queue.add("oracle-elixir-sync", {
+      type: "oracle-elixir.sync",
+      id: `oracle-elixir-sync-admin-${Date.now()}`,
+      payload: {},
+    });
+    return c.json({ ok: true, message: "oracle-elixir.sync enqueued" });
+  });
+
   // ── Ranked ─────────────────────────────────────────────────────────────
 
   // Add a summoner to the ranked leaderboard without them linking an account:

@@ -72,11 +72,12 @@ export class BullMQAdapter implements QueuePort {
     queueName: string,
     jobData: JobData,
     everyMs: number,
+    opts?: { cron?: string },
   ): Promise<void> {
     const queue = this.getQueue(queueName);
     await queue.add(jobData.type, jobData.payload, {
       jobId: jobData.id,
-      repeat: { every: everyMs },
+      repeat: opts?.cron ? { pattern: opts.cron, tz: "UTC" } : { every: everyMs },
     });
   }
 

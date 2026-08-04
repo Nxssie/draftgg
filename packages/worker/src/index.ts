@@ -12,6 +12,7 @@ import { lineupLockJob } from "./jobs/lineup-lock";
 import { scoringComputeJob, scoreLineupsJob } from "./jobs/scoring";
 import { scoringFinalizeJob } from "./jobs/scoring-finalize";
 import { priceRecalcJob } from "./jobs/price-recalc";
+import { oracleElixirSyncJob } from "./jobs/oracle-elixir-sync";
 import { refreshLeaderboardJob, refreshAllLeaderboardsJob } from "./jobs/leaderboard";
 import { personalSyncDispatchJob, personalAccountSyncJob } from "./jobs/personal-sync";
 import { buildAdminRoutes } from "./admin";
@@ -88,6 +89,11 @@ queue.createWorker("price-recalc", async (job) => {
   await priceRecalcJob(nextMatchdayId, fromMatchdayId ?? null);
 });
 
+queue.createWorker("oracle-elixir-sync", async (job) => {
+  const { attempt } = job.payload as { attempt?: number };
+  await oracleElixirSyncJob(queue, attempt ?? 0);
+});
+
 queue.createWorker("personal-sync", async () => {
   await personalSyncDispatchJob(queue);
 });
@@ -143,6 +149,18 @@ await queue.addRepeating(
   { type: "personal.sync", id: "personal-sync-repeat", payload: {} },
   15 * 60 * 1000,
 );
+
+// oracle-elixir.sync daily — opt-in: each run may download a ~50 MB CSV.
+// Timed at 07:15 UTC, right after the source file's daily update (~07:00 UTC):
+// its public Drive download quota exhausts within hours, so early runs matter.
+if (process.env.FF_ORACLE_ELIXIR_SYNC === "true") {
+  await queue.addRepeating(
+    "oracle-elixir-sync",
+    { type: "oracle-elixir.sync", id: "oracle-elixir-sync-repeat", payload: {} },
+    24 * 60 * 60 * 1000,
+    { cron: "15 7 * * *" },
+  );
+}
 
 // Kick off an initial schedule.sync and roster.sync on startup.
 // Unique id per boot — a fixed id gets deduplicated against old failed

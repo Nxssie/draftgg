@@ -5,7 +5,12 @@
 export interface QueuePort {
   add(queueName: string, jobData: JobData, opts?: JobOptions): Promise<void>;
   addDelayed(queueName: string, jobData: JobData, delayMs: number, opts?: JobOptions): Promise<void>;
-  addRepeating(queueName: string, jobData: JobData, everyMs: number, opts?: JobOptions): Promise<void>;
+  addRepeating(
+    queueName: string,
+    jobData: JobData,
+    everyMs: number,
+    opts?: JobOptions & { cron?: string },
+  ): Promise<void>;
   removeJob(queueName: string, jobId: string): Promise<void>;
 }
 
@@ -43,7 +48,12 @@ export class InMemoryQueue implements QueuePort {
     if (handler) await handler(jobData);
   }
 
-  async addRepeating(_queueName: string, _jobData: JobData, _everyMs: number, _opts?: JobOptions): Promise<void> {}
+  async addRepeating(
+    _queueName: string,
+    _jobData: JobData,
+    _everyMs: number,
+    _opts?: JobOptions & { cron?: string },
+  ): Promise<void> {}
 
   async removeJob(_queueName: string, _jobId: string): Promise<void> {}
 

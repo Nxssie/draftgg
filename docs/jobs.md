@@ -1,6 +1,6 @@
 # Data pipeline: jobs, queues and the gameweek lifecycle
 
-The worker is where esports reality gets turned into fantasy points. It runs twelve BullMQ
+The worker is where esports reality gets turned into fantasy points. It runs thirteen BullMQ
 queues, a handful of repeating schedules, an admin HTTP surface and Bull Board, all in one process
 on port 3002.
 
@@ -55,6 +55,7 @@ index and TLS are discarded. A password-protected or TLS Redis needs adapter cha
 | `scoring-finalize` | `scoringFinalizeJob` | `{ matchdayId }` |
 | `price-recalc` | `priceRecalcJob` | `{ nextMatchdayId, fromMatchdayId }` |
 | `leaderboard-refresh` | `refreshLeaderboardJob` / `refreshAllLeaderboardsJob` | `{ leagueId, matchdayId }` — `leagueId: "*"` means all |
+| `oracle-elixir-sync` | `oracleElixirSyncJob` | — |
 | `personal-sync` | `personalSyncDispatchJob` | — |
 | `personal-account-sync` | `personalAccountSyncJob` | `{ userId, gameId, platform }` |
 
@@ -65,6 +66,7 @@ index and TLS are discarded. A password-protected or TLS Redis needs adapter cha
 | `schedule.sync` | every **6 h**, plus once at boot |
 | `roster.sync` | every **12 h**, plus once at boot, plus 1 h before each gameweek lock |
 | `leaderboard.refresh` (all leagues) | every **15 min** |
+| `oracle-elixir.sync` | daily 07:15 UTC (cron), only when `FF_ORACLE_ELIXIR_SYNC=true` |
 | `personal.sync` | every **15 min** |
 
 Boot jobs use a per-boot id (`schedule-sync-boot-${Date.now()}`) precisely so a stale failed job
@@ -203,6 +205,46 @@ and unlike `stats-fetch` it does not bump `revision` on conflict.
 Licensing: Oracle's Elixir data is non-commercial. Use it for internal pricing/backfill only, never
 redistribute the raw data.
 
+### `oracle-elixir-sync` — automated season pull
+
+Wraps `import-oracle-elixir` with hands-free delivery: lists the public Google Drive folder
+(via `embeddedfolderview`, no credentials), picks the current-season CSV — plus the previous one
+during January, while it may still receive corrections — downloads it, and runs the import.
+
+Freshness and dedup state live in Redis per file id. With `GOOGLE_DRIVE_API_KEY` set the job does a
+cheap `modifiedTime` pre-check and skips the ~50 MB download when nothing changed; without a key
+it downloads anonymously and dedups on the content hash instead.
+
+The real constraint is Drive's **per-file public download quota**: the OE CSV is popular enough that
+the quota is often exhausted within hours of its daily update (~07:00 UTC), and it applies to every
+direct download path — anonymous, API key, even range requests — because the quota sits on the
+owner's file, not on the consumer. The escape hatch is `files.copy`: the copy is a new file with no
+public quota — rclone's workaround for popular shared files. Two credential options, checked in
+order:
+
+1. **OAuth refresh token** (`GOOGLE_OAUTH_*`) — the copy lives in the user's own My Drive (15 GB
+   free quota). The only option for consumer (free) Google accounts. Requires a one-time consent
+   flow via a self-made OAuth client (type "Web application") kept in "Production" status so the
+   refresh token doesn't expire after 7 days. No Drive API roles needed on the client — just the
+   `https://www.googleapis.com/auth/drive` scope.
+2. **Service account** (`GOOGLE_SERVICE_ACCOUNT_JSON`) — SAs own no storage quota, so the copy must
+   land in a Google Workspace Shared Drive folder (`GOOGLE_DRIVE_COPY_FOLDER_ID`). Does **not**
+   work with consumer accounts or regular folders.
+
+Without either, the job re-enqueues itself with a 2 h delay (up to 6 attempts) instead of burning
+the BullMQ retries in minutes, and the cron schedule fires at 07:15 UTC, right after the daily
+update. A fully-blocked day is harmless either way: the import is a backfill, not the live path.
+Quota errors are classified via Drive's JSON `reason` (`downloadQuotaExceeded`) so logs distinguish
+them from auth failures.
+
+This is deliberately a batch job and not a `StatsProvider`: Oracle's Elixir publishes with days of
+delay, so there is nothing useful to query per match at fetch time. The import writes straight into
+`player_match_stats` and enqueues scoring, which is what covers Leaguepedia gaps and seeds prices
+with historical data. Memory: the import holds the whole CSV in RAM — it fits the worker's 512 MB
+limit as of the 2026 file, but check the container after the first run of a new season.
+
+Manual trigger (works regardless of the flag): `POST /admin/oracle-elixir-sync`.
+
 ### `personal-sync` / `personal-account-sync` — solo queue tracking
 
 Separate domain from everything above: a user's *own* matches, not pro play. The dispatcher
@@ -316,6 +358,13 @@ bun packages/worker/src/scripts/import-oracle-elixir-cli.ts <csvPath> [--force]
 | `FF_LIVE_POLLING` | `true` | registers the lolesports provider |
 | `FF_GRID_PROVIDER` | `false` | registers the GRID stub |
 | `GRID_API_KEY` | *(unset)* | required before the GRID stub will attempt anything |
+| `FF_ORACLE_ELIXIR_SYNC` | `false` | schedules the daily Oracle's Elixir sync |
+| `GOOGLE_DRIVE_API_KEY` | *(unset)* | Drive API v3 key; without it downloads use the quota-limited anonymous path |
+| `GOOGLE_OAUTH_CLIENT_ID` | *(unset)* | OAuth 2.0 client id (web app) for the copy fallback (consumer accounts) |
+| `GOOGLE_OAUTH_CLIENT_SECRET` | *(unset)* | OAuth 2.0 client secret |
+| `GOOGLE_OAUTH_REFRESH_TOKEN` | *(unset)* | OAuth 2.0 refresh token from a one-time consent flow |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | *(unset)* | service account JSON — Workspace only; does not work for consumer accounts |
+| `GOOGLE_DRIVE_COPY_FOLDER_ID` | *(unset)* | Shared Drive folder id where SA copies land (Workspace only) |
 | `RIOT_API_KEY` | *(unset)* | Riot API key for solo queue tracking; without it personal sync jobs skip and account linking returns 503 |
 
 The worker performs **no fail-fast validation** — every variable silently falls back, including the
