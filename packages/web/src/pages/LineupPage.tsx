@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import type { ReactNode } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 
 type Player = {
@@ -17,6 +18,127 @@ type Player = {
 };
 
 type SlotShape = { slotId: string; position: string; label: string };
+
+const CAROUSEL_ARROW_STYLE = {
+  background: "rgba(14,14,22,0.85)",
+  borderColor: "rgba(255,255,255,0.1)",
+  color: "#d2d5d8",
+} as const;
+
+/**
+ * Horizontal player carousel: click-and-drag plus hover arrows — neither of
+ * which are discoverable from overflow-x-auto alone.
+ */
+function PlayerCarousel({ children }: { children: ReactNode }) {
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{ startX: number; startScrollLeft: number; moved: boolean } | null>(null);
+  const suppressClickRef = useRef(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
+  const updateEdges = () => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    setCanScrollLeft(el.scrollLeft > 4);
+    setCanScrollRight(el.scrollLeft < el.scrollWidth - el.clientWidth - 4);
+  };
+
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+
+    updateEdges();
+
+    const onScroll = () => updateEdges();
+    const resizeObserver = new ResizeObserver(updateEdges);
+
+    el.addEventListener("scroll", onScroll, { passive: true });
+    resizeObserver.observe(el);
+
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      resizeObserver.disconnect();
+    };
+  }, [children]);
+
+  const onMouseDown = (e: React.MouseEvent) => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    dragRef.current = { startX: e.clientX, startScrollLeft: el.scrollLeft, moved: false };
+    setIsDragging(true);
+  };
+
+  const onMouseMove = (e: React.MouseEvent) => {
+    const drag = dragRef.current;
+    const el = scrollerRef.current;
+    if (!drag || !el) return;
+    const dx = e.clientX - drag.startX;
+    if (Math.abs(dx) > 3) drag.moved = true;
+    el.scrollLeft = drag.startScrollLeft - dx;
+  };
+
+  const endDrag = () => {
+    // A click fires right after mouseup on whatever card sits under the
+    // cursor — suppress it once so dragging never triggers a player pick.
+    if (dragRef.current?.moved) {
+      suppressClickRef.current = true;
+      requestAnimationFrame(() => {
+        suppressClickRef.current = false;
+      });
+    }
+    dragRef.current = null;
+    setIsDragging(false);
+  };
+
+  const scrollByStep = (direction: 1 | -1) => {
+    scrollerRef.current?.scrollBy({ left: direction * 220, behavior: "smooth" });
+  };
+
+  return (
+    <div className="group relative">
+      {canScrollLeft && (
+        <button
+          type="button"
+          aria-label="Scroll left"
+          onClick={() => scrollByStep(-1)}
+          className="absolute left-0 top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full border flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+          style={CAROUSEL_ARROW_STYLE}
+        >
+          ‹
+        </button>
+      )}
+      <div
+        ref={scrollerRef}
+        onMouseDown={onMouseDown}
+        onMouseMove={onMouseMove}
+        onMouseUp={endDrag}
+        onMouseLeave={endDrag}
+        onClickCapture={(e) => {
+          if (suppressClickRef.current) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }}
+        className="flex gap-4 overflow-x-auto pt-2 pb-3 px-1 snap-x snap-mandatory select-none"
+        style={{ scrollbarWidth: "thin", cursor: isDragging ? "grabbing" : "grab" }}
+      >
+        {children}
+      </div>
+      {canScrollRight && (
+        <button
+          type="button"
+          aria-label="Scroll right"
+          onClick={() => scrollByStep(1)}
+          className="absolute right-0 top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full border flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+          style={CAROUSEL_ARROW_STYLE}
+        >
+          ›
+        </button>
+      )}
+    </div>
+  );
+}
 
 type RosterShape = {
   slots: SlotShape[];
@@ -503,10 +625,7 @@ export function LineupPage() {
                     )}
                   </div>
 
-                  <div
-                    className="flex gap-4 overflow-x-auto pt-2 pb-3 px-1 snap-x snap-mandatory"
-                    style={{ scrollbarWidth: "thin" }}
-                  >
+                  <PlayerCarousel>
                     {available.length > 0 ? (
                       available.map((player) => (
                         <PlayerCard
@@ -522,7 +641,7 @@ export function LineupPage() {
                           : "No players match these filters"}
                       </span>
                     )}
-                  </div>
+                  </PlayerCarousel>
                 </div>
               )}
             </div>
