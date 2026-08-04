@@ -237,7 +237,10 @@ export const users = pgTable(
   "users",
   {
     id: text("id").primaryKey(),
-    discordId: text("discord_id").notNull().unique(),
+    // Null for tracked users not yet bound to a Discord login (see
+    // import-ranked-player). The unique index ignores NULLs, so any number
+    // of unbound users can coexist.
+    discordId: text("discord_id").unique(),
     username: text("username").notNull(),
     displayName: text("display_name").notNull(),
     avatarUrl: text("avatar_url"),
@@ -362,6 +365,110 @@ export const leaderboardEntries = pgTable(
   (t) => [
     primaryKey({ columns: [t.leagueId, t.userId, t.matchdayId] }),
     index("lb_league_matchday_idx").on(t.leagueId, t.matchdayId),
+  ],
+);
+
+// ── Personal play (solo queue tracking) ─────────────────
+// A user's own ranked/normal matches, separate domain from the pro catalog.
+// puuid is the per-game account identity; no FK to the catalog players table.
+export const linkedGameAccounts = pgTable(
+  "linked_game_accounts",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id),
+    gameId: text("game_id")
+      .notNull()
+      .references(() => games.id),
+    platform: text("platform").notNull(), // platform routing, e.g. "euw1"
+    region: text("region").notNull(), // regional routing, e.g. "europe"
+    gameName: text("game_name").notNull(),
+    tagLine: text("tag_line").notNull(),
+    puuid: text("puuid").notNull(),
+    lastSyncAt: integer("last_sync_at"), // null = never synced (initial backfill pending)
+    linkedAt: integer("linked_at").notNull().$defaultFn(() => Math.floor(Date.now() / 1000)),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.gameId, t.platform] }),
+    unique("linked_game_accounts_puuid_uq").on(t.puuid),
+  ],
+);
+
+export const personalMatches = pgTable(
+  "personal_matches",
+  {
+    puuid: text("puuid").notNull(),
+    matchId: text("match_id").notNull(),
+    gameId: text("game_id")
+      .notNull()
+      .references(() => games.id),
+    playedAt: integer("played_at").notNull(),
+    durationSec: integer("duration_sec").notNull(),
+    patch: text("patch").notNull().default(""),
+    queueId: integer("queue_id").notNull().default(0),
+    championId: integer("champion_id").notNull().default(0),
+    championName: text("champion_name").notNull().default(""),
+    role: text("role").notNull().default(""),
+    win: boolean("win").notNull().default(false),
+    kills: integer("kills").notNull().default(0),
+    deaths: integer("deaths").notNull().default(0),
+    assists: integer("assists").notNull().default(0),
+    items: jsonb("items").$type<number[]>().notNull().default([]),
+    perks: jsonb("perks").$type<Record<string, unknown>>().notNull().default({}),
+    itemEvents: jsonb("item_events").$type<{ t: number; itemId: number }[]>().notNull().default([]),
+    stats: jsonb("stats").$type<Record<string, unknown>>().notNull(),
+    createdAt: integer("created_at").notNull().$defaultFn(() => Math.floor(Date.now() / 1000)),
+  },
+  (t) => [
+    primaryKey({ columns: [t.puuid, t.matchId] }),
+    index("personal_matches_played_idx").on(t.puuid, t.playedAt),
+  ],
+);
+
+// A user's ranked ladder standing per queue (league-v4 snapshot). Feeds the
+// public ranked leaderboard; refreshed on every personal account sync.
+export const rankedStandings = pgTable(
+  "ranked_standings",
+  {
+    puuid: text("puuid").notNull(),
+    queueType: text("queue_type").notNull(), // e.g. "RANKED_SOLO_5x5"
+    gameId: text("game_id")
+      .notNull()
+      .references(() => games.id),
+    tier: text("tier").notNull(), // e.g. "GOLD"
+    rank: text("rank").notNull().default(""), // division "IV".."I"; apex tiers report "I"
+    leaguePoints: integer("league_points").notNull().default(0),
+    wins: integer("wins").notNull().default(0),
+    losses: integer("losses").notNull().default(0),
+    updatedAt: integer("updated_at").notNull().$defaultFn(() => Math.floor(Date.now() / 1000)),
+  },
+  (t) => [
+    primaryKey({ columns: [t.puuid, t.queueType] }),
+    index("ranked_standings_leaderboard_idx").on(t.gameId, t.queueType),
+  ],
+);
+
+// LP history per ranked queue: appended whenever a sync observes a change in
+// the ladder standing (tier/division/LP), so the evolution chart steps at
+// real movement instead of one row per 15-min no-op sync.
+export const rankedLpHistory = pgTable(
+  "ranked_lp_history",
+  {
+    puuid: text("puuid").notNull(),
+    queueType: text("queue_type").notNull(),
+    gameId: text("game_id")
+      .notNull()
+      .references(() => games.id),
+    tier: text("tier").notNull(),
+    rank: text("rank").notNull().default(""),
+    leaguePoints: integer("league_points").notNull().default(0),
+    wins: integer("wins").notNull().default(0),
+    losses: integer("losses").notNull().default(0),
+    snapshotAt: integer("snapshot_at").notNull().$defaultFn(() => Math.floor(Date.now() / 1000)),
+  },
+  (t) => [
+    primaryKey({ columns: [t.puuid, t.queueType, t.snapshotAt] }),
+    index("rlh_puuid_queue_idx").on(t.puuid, t.queueType, t.snapshotAt),
   ],
 );
 

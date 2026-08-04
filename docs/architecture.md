@@ -59,6 +59,11 @@ own id with a `confidence` of `exact | fuzzy | manual`. This is what allows rost
 and stats from another, and what would make a future migration to an official data provider a data
 merge rather than a rewrite.
 
+**Personal play.** `linked_game_accounts` (a user's own Riot account, keyed by puuid) →
+`personal_matches` (their matches, rated with `computePersonalMatchRating`) → `ranked_standings`
+(a per-queue ladder snapshot: tier/division/LP, refreshed on every account sync) — the data behind
+the public per-queue ranked leaderboard.
+
 Two conventions worth internalising:
 
 - `leaderboard_entries.matchdayId = ""` (empty string) means the **cumulative/overall** row; a real
