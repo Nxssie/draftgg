@@ -14,6 +14,7 @@ import { LeaderboardPage } from "./pages/LeaderboardPage";
 import { MatchesPage } from "./pages/MatchesPage";
 import { MePage } from "./pages/MePage";
 import { RankedPage } from "./pages/RankedPage";
+import { RankedSearchPage } from "./pages/RankedSearchPage";
 import { PlayerDetailPage } from "./pages/PlayerDetailPage";
 import { AdminPage } from "./pages/AdminPage";
 
@@ -31,6 +32,7 @@ export function App() {
           <Route path="/leagues/:leagueId/leaderboard" element={<LeaderboardPage />} />
           <Route path="/matchdays/:matchdayId" element={<MatchesPage />} />
           <Route path="/ranked" element={<RankedPage />} />
+          <Route path="/ranked/search" element={<RankedSearchPage />} />
           <Route path="/ranked/players/:puuid" element={<PlayerDetailPage />} />
           <Route path="/admin" element={<AdminPage />} />
           <Route path="/me" element={<MePage />} />

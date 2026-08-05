@@ -92,16 +92,27 @@ export function RankedPage() {
     <div className="space-y-8">
       <PageHeader eyebrow="Ranked" title="Ranked Leaderboard" />
 
-      {/* Queue filter */}
-      {queues.length > 0 && (
-        <ToggleGroup value={[queue ?? queues[0].id]} onValueChange={(v) => v[0] && setQueue(v[0])}>
-          {queues.map((q) => (
-            <ToggleGroupItem key={q.id} value={q.id}>
-              {q.label}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-      )}
+      {/* Queue filter + search-any-player link */}
+      <div className="flex items-center justify-between gap-4">
+        {queues.length > 0 && (
+          <ToggleGroup value={[queue ?? queues[0].id]} onValueChange={(v) => v[0] && setQueue(v[0])}>
+            {queues.map((q) => (
+              <ToggleGroupItem key={q.id} value={q.id}>
+                {q.label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        )}
+        <Button
+          render={<Link to="/ranked/search" />}
+          nativeButton={false}
+          variant="ghost"
+          size="sm"
+          className="ml-auto text-[rgba(190,197,204,0.45)]"
+        >
+          Search a player →
+        </Button>
+      </div>
 
       {/* Loading */}
       {loading && (
