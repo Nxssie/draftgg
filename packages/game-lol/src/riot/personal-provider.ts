@@ -62,6 +62,16 @@ export class RiotPersonalProvider implements PersonalMatchProvider {
     return mapPersonalMatch(input.puuid, match, timeline);
   }
 
+  async fetchPersonalMatchSummary(input: {
+    puuid: string;
+    platform: string;
+    matchId: string;
+  }): Promise<PersonalMatch> {
+    const region = regionForPlatform(input.platform);
+    const match = await this.client.getMatch(region, input.matchId);
+    return mapPersonalMatch(input.puuid, match);
+  }
+
   async fetchRankedStandings(input: { puuid: string; platform: string }): Promise<RankedStanding[]> {
     const entries = await this.client.getLeagueEntriesByPuuid(input.platform, input.puuid);
     return entries.map((e) => ({

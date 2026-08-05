@@ -419,6 +419,12 @@ export interface PersonalMatchProvider {
   resolveAccount(input: ResolveAccountInput): Promise<ResolvedAccount>;
   fetchMatchIds(input: { puuid: string; platform: string; since?: number }): Promise<string[]>;
   fetchPersonalMatch(input: { puuid: string; platform: string; matchId: string }): Promise<PersonalMatch>;
+  /**
+   * Same as fetchPersonalMatch but skips the timeline fetch (itemEvents will
+   * be empty) — half the Riot calls, for read-only summaries that never
+   * show a purchase timeline.
+   */
+  fetchPersonalMatchSummary?(input: { puuid: string; platform: string; matchId: string }): Promise<PersonalMatch>;
   fetchRankedStandings(input: { puuid: string; platform: string }): Promise<RankedStanding[]>;
   /** Profile icon id (e.g. Riot summoner-v4) if the game exposes one; null otherwise. */
   fetchProfileIconId?(input: { puuid: string; platform: string }): Promise<number | null>;
