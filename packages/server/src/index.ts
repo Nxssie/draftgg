@@ -11,6 +11,7 @@ import { catalogRoutes } from "./routes/catalog";
 import { lineupRoutes } from "./routes/lineups";
 import { leaderboardRoutes } from "./routes/leaderboard";
 import { meRoutes } from "./routes/me";
+import { lookupRoutes } from "./routes/lookup";
 
 // ── Config ───────────────────────────────────────────────
 const IS_PROD = process.env.NODE_ENV === "production";
@@ -87,6 +88,7 @@ app.route("/", catalogRoutes);
 app.route("/", lineupRoutes);
 app.route("/", leaderboardRoutes);
 app.route("/", meRoutes);
+app.route("/", lookupRoutes);
 
 // ── Start ────────────────────────────────────────────────
 const server = serve({
