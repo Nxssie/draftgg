@@ -173,7 +173,13 @@ lookupRoutes.get("/api/lookup/:gameId/matches", async (c) => {
   }
 
   try {
-    const matchIds = (await provider.fetchMatchIds({ puuid, platform })).slice(0, limit);
+    // fetchRecentMatchIds bounds pagination to the requested count — a plain
+    // fetchMatchIds (no `since`) pages through the player's whole history,
+    // which for a prolific player can take minutes of rate-limited Riot
+    // calls and time out the request; unacceptable for a live lookup.
+    const matchIds = provider.fetchRecentMatchIds
+      ? await provider.fetchRecentMatchIds({ puuid, platform, count: limit })
+      : (await provider.fetchMatchIds({ puuid, platform })).slice(0, limit);
 
     const matches: MatchHistoryMatch[] = [];
     for (const matchId of matchIds) {

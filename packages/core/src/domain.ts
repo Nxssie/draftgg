@@ -418,6 +418,13 @@ export interface PersonalMatchProvider {
   readonly platforms: readonly string[];
   resolveAccount(input: ResolveAccountInput): Promise<ResolvedAccount>;
   fetchMatchIds(input: { puuid: string; platform: string; since?: number }): Promise<string[]>;
+  /**
+   * The most recent `count` match ids only (never a full backfill window) —
+   * for live read-only requests that must not pace out over dozens of
+   * rate-limited calls the way an unbounded fetchMatchIds can for a
+   * prolific player.
+   */
+  fetchRecentMatchIds?(input: { puuid: string; platform: string; count: number }): Promise<string[]>;
   fetchPersonalMatch(input: { puuid: string; platform: string; matchId: string }): Promise<PersonalMatch>;
   /**
    * Same as fetchPersonalMatch but skips the timeline fetch (itemEvents will

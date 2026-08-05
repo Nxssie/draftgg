@@ -47,6 +47,12 @@ export class RiotPersonalProvider implements PersonalMatchProvider {
     );
   }
 
+  fetchRecentMatchIds(input: { puuid: string; platform: string; count: number }): Promise<string[]> {
+    return this.client
+      .getMatchIdsByPuuid(regionForPlatform(input.platform), input.puuid, undefined, input.count)
+      .then((ids) => ids.slice(0, input.count));
+  }
+
   async fetchPersonalMatch(input: {
     puuid: string;
     platform: string;

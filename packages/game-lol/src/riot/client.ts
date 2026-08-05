@@ -67,7 +67,15 @@ export class RiotApiClient {
     );
   }
 
-  async getMatchIdsByPuuid(region: string, puuid: string, since?: number): Promise<string[]> {
+  /**
+   * `maxCount` stops pagination once at least that many ids are collected —
+   * for callers that only need the most recent N (match-v5 returns newest
+   * first). Omitted, this pages through the caller's whole `since` window,
+   * which for an unbounded window on a prolific player can mean dozens of
+   * rate-limited calls; that's fine for a background sync job, not for a
+   * live HTTP request.
+   */
+  async getMatchIdsByPuuid(region: string, puuid: string, since?: number, maxCount?: number): Promise<string[]> {
     // The endpoint caps at 100 ids per call — page through with `start` so a
     // backfill window with more than 100 games isn't silently truncated.
     const pageSize = 100;
@@ -81,6 +89,7 @@ export class RiotApiClient {
       );
       ids.push(...page);
       if (page.length < pageSize) break;
+      if (maxCount !== undefined && ids.length >= maxCount) break;
     }
     return ids;
   }
