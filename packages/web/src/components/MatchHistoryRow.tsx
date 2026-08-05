@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ChampionIcon, ItemIcon } from "./RiotIcons";
-import { formatRelative } from "../pages/RankedPage";
+import { formatRelative } from "@/lib/format";
 
 export type MatchHistoryStats = {
   cs?: number;

@@ -5,7 +5,7 @@ import { TierBadge, TIER_COLORS } from "../components/TierBadge";
 import { ArrowClockwiseIcon, CollapseIcon, ExpandIcon } from "../components/icons";
 import { MatchHistoryRow, QUEUE_FILTER_OPTIONS, type MatchHistoryMatch, type QueueFilter } from "../components/MatchHistoryRow";
 import { useDdragonVersion } from "../components/RiotIcons";
-import { formatRelative } from "./RankedPage";
+import { formatRelative } from "@/lib/format";
 
 type HistoryPoint = {
   snapshotAt: number;

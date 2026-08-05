@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { MatchHistoryRow, QUEUE_FILTER_OPTIONS, type MatchHistoryMatch, type QueueFilter } from "../components/MatchHistoryRow";
 import { useDdragonVersion } from "../components/RiotIcons";
-import { formatRelative } from "./RankedPage";
+import { formatRelative } from "@/lib/format";
 
 type LinkedAccount = {
   userId: string;
