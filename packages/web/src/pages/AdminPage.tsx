@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useDdragonVersion } from "@/components/RiotIcons";
+import { PLATFORMS } from "@/lib/riot";
 import { PageHeader } from "@/components/PageHeader";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
@@ -16,20 +17,6 @@ import {
   AlertDialogCancel,
   AlertDialogAction,
 } from "@/components/ui/alert-dialog";
-
-const PLATFORMS = [
-  { id: "euw1", label: "EUW" },
-  { id: "eun1", label: "EUNE" },
-  { id: "na1", label: "NA" },
-  { id: "kr", label: "KR" },
-  { id: "br1", label: "BR" },
-  { id: "la1", label: "LAN" },
-  { id: "la2", label: "LAS" },
-  { id: "jp1", label: "JP" },
-  { id: "oc1", label: "OCE" },
-  { id: "tr1", label: "TR" },
-  { id: "ru", label: "RU" },
-];
 
 type ImportResult = {
   ok: boolean;

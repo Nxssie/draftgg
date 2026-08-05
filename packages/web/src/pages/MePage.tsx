@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { MatchHistoryRow, QUEUE_FILTER_OPTIONS, type MatchHistoryMatch, type QueueFilter } from "@/components/MatchHistoryRow";
 import { useDdragonVersion } from "@/components/RiotIcons";
 import { formatRelative } from "@/lib/format";
+import { PLATFORMS } from "@/lib/riot";
 import { PageHeader } from "@/components/PageHeader";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
@@ -25,20 +26,6 @@ type LinkedAccount = {
 type PersonalMatch = MatchHistoryMatch & { puuid: string };
 
 const MATCHES_PAGE_SIZE = 20;
-
-const PLATFORMS = [
-  { id: "euw1", label: "EUW" },
-  { id: "eun1", label: "EUNE" },
-  { id: "na1", label: "NA" },
-  { id: "kr", label: "KR" },
-  { id: "br1", label: "BR" },
-  { id: "la1", label: "LAN" },
-  { id: "la2", label: "LAS" },
-  { id: "jp1", label: "JP" },
-  { id: "oc1", label: "OCE" },
-  { id: "tr1", label: "TR" },
-  { id: "ru", label: "RU" },
-];
 
 function LinkAccountForm({ onLinked }: { onLinked: () => void }) {
   const [gameName, setGameName] = useState("");
