@@ -1,6 +1,13 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, type CSSProperties } from "react";
 import type { ReactNode } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
+import { cn } from "@/lib/utils";
+import { PageHeader } from "@/components/PageHeader";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 type Player = {
   id: string;
@@ -24,6 +31,9 @@ const CAROUSEL_ARROW_STYLE = {
   borderColor: "rgba(255,255,255,0.1)",
   color: "#d2d5d8",
 } as const;
+
+const ALL_REGIONS = "__all_regions__";
+const ALL_TEAMS = "__all_teams__";
 
 /**
  * Horizontal player carousel: click-and-drag plus hover arrows — neither of
@@ -186,12 +196,7 @@ function PlayerAvatar({ player, size = 32 }: { player: { handle: string; imageUr
           onError={() => setBroken(true)}
         />
       ) : (
-        <span
-          className="text-[10px] font-semibold tracking-wide"
-          style={{ color: "rgba(210,213,216,0.5)" }}
-        >
-          {initials}
-        </span>
+        <span className="text-[10px] font-semibold tracking-wide text-[rgba(210,213,216,0.5)]">{initials}</span>
       )}
     </div>
   );
@@ -206,22 +211,17 @@ function PlayerCard({ player, onPick }: { player: Player; onPick: () => void }) 
   return (
     <button
       onClick={onPick}
-      className="group shrink-0 snap-start w-[168px] min-h-[210px] rounded-2xl border p-5 flex flex-col items-center justify-between gap-3 text-center transition-all hover:-translate-y-1"
-      style={{ background: "rgba(255,255,255,0.025)", borderColor: "rgba(255,255,255,0.06)" }}
-      onMouseEnter={(e) => (e.currentTarget.style.borderColor = "rgba(213,185,204,0.35)")}
-      onMouseLeave={(e) => (e.currentTarget.style.borderColor = "rgba(255,255,255,0.06)")}
+      className="group shrink-0 snap-start w-[168px] min-h-[210px] rounded-2xl border border-[rgba(255,255,255,0.06)] bg-[rgba(255,255,255,0.025)] p-5 flex flex-col items-center justify-between gap-3 text-center transition-all hover:-translate-y-1 hover:border-[rgba(213,185,204,0.35)]"
     >
       <PlayerAvatar player={player} size={64} />
       <div className="min-w-0 w-full">
-        <p className="text-[13px] font-medium truncate" style={{ color: "#d2d5d8" }}>
-          {player.handle}
-        </p>
-        <p className="text-[11px] truncate" title={player.teamName ?? undefined} style={{ color: "rgba(190,197,204,0.35)" }}>
+        <p className="text-ui font-medium truncate text-foreground">{player.handle}</p>
+        <p className="text-label truncate text-fg-muted" title={player.teamName ?? undefined}>
           {player.teamName ?? player.teamAcronym ?? "—"}
         </p>
       </div>
       <div
-        className="w-full flex items-center justify-center gap-1.5 rounded-lg py-1.5 font-mono text-[13px] border"
+        className="w-full flex items-center justify-center gap-1.5 rounded-lg py-1.5 font-mono text-ui border"
         style={{ background: "rgba(191,208,202,0.05)", borderColor: "rgba(191,208,202,0.12)", color: "rgba(191,208,202,0.75)" }}
       >
         {player.price ?? "—"}c
@@ -231,10 +231,8 @@ function PlayerCard({ player, onPick }: { player: Player; onPick: () => void }) 
           </span>
         )}
       </div>
-      <div className="w-full flex justify-between text-[10px]" style={{ color: "rgba(190,197,204,0.3)" }}>
-        <span>
-          {player.avgPoints !== null ? `${Number(player.avgPoints).toFixed(1)} avg pts` : "no stats"}
-        </span>
+      <div className="w-full flex justify-between text-[10px] text-fg-subtle">
+        <span>{player.avgPoints !== null ? `${Number(player.avgPoints).toFixed(1)} avg pts` : "no stats"}</span>
         <span>{player.gamesPlayed !== null ? `${player.gamesPlayed} gw` : ""}</span>
       </div>
     </button>
@@ -415,10 +413,10 @@ export function LineupPage() {
   if (loading) {
     return (
       <div className="space-y-10">
-        <div className="h-12 w-48 rounded-xl animate-pulse" style={{ background: "rgba(255,255,255,0.04)" }} />
+        <Skeleton className="h-12 w-48 rounded-xl bg-white/[0.04]" />
         <div className="space-y-2">
           {[0, 1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-16 rounded-2xl animate-pulse" style={{ background: "rgba(255,255,255,0.03)" }} />
+            <Skeleton key={i} className="h-16 rounded-2xl bg-muted" />
           ))}
         </div>
       </div>
@@ -426,82 +424,70 @@ export function LineupPage() {
   }
 
   if (!rosterShape) {
-    return <p className="text-[13px]" style={{ color: "rgba(190,197,204,0.4)" }}>League or matchday not found.</p>;
+    return <p className="text-ui text-fg-label">League or matchday not found.</p>;
   }
 
   return (
     <div className="space-y-10">
-      {/* Header */}
-      <div
-        className="flex items-end justify-between border-b pb-6"
-        style={{ borderColor: "rgba(255,255,255,0.055)" }}
-      >
-        <div>
-          <Link
-            to={`/leagues/${leagueId}/leaderboard`}
-            className="text-[12px] transition-colors"
-            style={{ color: "rgba(190,197,204,0.3)" }}
-          >
-            ← League
-          </Link>
-          <h1
-            className="text-2xl xl:text-3xl font-semibold tracking-tight mt-2"
-            style={{ color: "#d2d5d8" }}
-          >
-            Build Lineup
-          </h1>
-          <p className="text-[12px] mt-0.5" style={{ color: "rgba(190,197,204,0.35)" }}>
+      <PageHeader
+        back={{ to: `/leagues/${leagueId}/leaderboard`, label: "League" }}
+        title="Build Lineup"
+        description={
+          <>
             {currentMatchday
               ? `${currentMatchday.leagueName} · ${currentMatchday.splitSlug} · Gameweek ${currentMatchday.gameweekNumber}`
               : gameweekNumber !== null
                 ? `Gameweek ${gameweekNumber}`
                 : "Matchday"}
             {isLocked && (
-              <span
-                className="ml-2 px-1.5 py-0.5 rounded text-[10px] uppercase tracking-wide border"
-                style={{ background: "rgba(191,208,202,0.07)", borderColor: "rgba(191,208,202,0.18)", color: "#bfd0ca" }}
+              <Badge
+                variant="tone"
+                style={{ "--tone": "#bfd0ca" } as CSSProperties}
+                className="ml-2 h-auto rounded-sm px-1.5 py-0.5 text-[10px] tracking-wide"
               >
                 locked
-              </span>
+              </Badge>
             )}
-          </p>
-        </div>
+          </>
+        }
+        action={
+          <div className="flex items-center gap-3">
+            {/* Matchday selector */}
+            {matchdays.length > 1 && (
+              <Select value={matchdayId} onValueChange={(v) => v && navigate(`/leagues/${leagueId}/lineup/${v}`)}>
+                <SelectTrigger className="rounded-xl text-meta text-text-2">
+                  <SelectValue>
+                    {(value: string) => {
+                      const md = matchdays.find((m) => m.id === value);
+                      return md ? `${md.splitSlug} · GW${md.gameweekNumber} — ${md.status}` : value;
+                    }}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {matchdays.map((md) => (
+                    <SelectItem key={md.id} value={md.id}>
+                      {md.splitSlug} · GW{md.gameweekNumber} — {md.status}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
 
-        <div className="flex items-center gap-3">
-          {/* Matchday selector */}
-          {matchdays.length > 1 && (
-            <select
-              value={matchdayId}
-              onChange={(e) => navigate(`/leagues/${leagueId}/lineup/${e.target.value}`)}
-              className="rounded-xl px-3 py-2 text-[12px] border focus:outline-none appearance-none cursor-pointer"
+            <div
+              className="flex items-center gap-2 px-4 py-2 rounded-xl border text-ui font-mono"
               style={{
-                background: "rgba(255,255,255,0.03)",
-                borderColor: "rgba(255,255,255,0.07)",
-                color: "#bec5cc",
+                background: isOverBudget ? "rgba(213,185,204,0.06)" : "rgba(255,255,255,0.03)",
+                borderColor: isOverBudget ? "rgba(213,185,204,0.2)" : "rgba(255,255,255,0.07)",
               }}
             >
-              {matchdays.map((md) => (
-                <option key={md.id} value={md.id} style={{ background: "#0e0e16", color: "#bec5cc" }}>
-                  {md.splitSlug} · GW{md.gameweekNumber} — {md.status}
-                </option>
-              ))}
-            </select>
-          )}
-
-          <div
-            className="flex items-center gap-2 px-4 py-2 rounded-xl border text-[13px] font-mono"
-            style={{
-              background: isOverBudget ? "rgba(213,185,204,0.06)" : "rgba(255,255,255,0.03)",
-              borderColor: isOverBudget ? "rgba(213,185,204,0.2)" : "rgba(255,255,255,0.07)",
-            }}
-          >
-            <span style={{ color: isOverBudget ? "#d5b9cc" : "#d2d5d8" }}>{remaining}</span>
-            <span style={{ color: "rgba(190,197,204,0.25)" }}>/</span>
-            <span style={{ color: "rgba(190,197,204,0.4)" }}>{rosterShape.budget}</span>
-            <span className="text-[11px] ml-1" style={{ color: "rgba(190,197,204,0.25)" }}>credits</span>
+              <span style={{ color: isOverBudget ? "#d5b9cc" : "#d2d5d8" }}>{remaining}</span>
+              <span className="text-fg-ghost">/</span>
+              <span className="text-fg-label">{rosterShape.budget}</span>
+              <span className="text-[11px] ml-1 text-fg-ghost">credits</span>
+            </div>
           </div>
-        </div>
-      </div>
+        }
+      />
 
       {/* Slots */}
       <div className="space-y-2">
@@ -511,40 +497,29 @@ export function LineupPage() {
           const available = getAvailable(shape.position);
 
           return (
-            <div
-              key={shape.slotId}
-              className="rounded-2xl border overflow-hidden"
-              style={{ background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.055)" }}
-            >
+            <div key={shape.slotId} className="rounded-2xl border border-line bg-surface overflow-hidden">
               <div className="flex items-center justify-between px-5 py-4">
                 <div className="flex items-center gap-4">
-                  <span
-                    className="text-[10px] uppercase tracking-[0.15em] w-12 shrink-0"
-                    style={{ color: "rgba(190,197,204,0.28)" }}
-                  >
+                  <span className="text-[10px] uppercase tracking-eyebrow-sm w-12 shrink-0 text-fg-faint">
                     {shape.label}
                   </span>
                   {selected ? (
                     <div className="flex items-center gap-3">
                       <PlayerAvatar player={selected} size={36} />
                       <div className="flex items-center gap-2">
-                        <span className="text-[14px] font-medium" style={{ color: "#d2d5d8" }}>
-                          {selected.handle}
-                        </span>
-                        <span className="text-[12px]" style={{ color: "rgba(190,197,204,0.35)" }}>
+                        <span className="text-[14px] font-medium text-foreground">{selected.handle}</span>
+                        <span className="text-meta text-fg-muted">
                           {selected.teamAcronym ?? selected.teamName ?? ""}
                         </span>
                         {selected.price !== null && (
-                          <span className="text-[11px] font-mono ml-1" style={{ color: "rgba(191,208,202,0.55)" }}>
+                          <span className="text-label font-mono ml-1 text-[rgba(191,208,202,0.55)]">
                             {selected.price}c
                           </span>
                         )}
                       </div>
                     </div>
                   ) : (
-                    <span className="text-[13px]" style={{ color: "rgba(190,197,204,0.2)" }}>
-                      — empty
-                    </span>
+                    <span className="text-ui text-[rgba(190,197,204,0.2)]">— empty</span>
                   )}
                 </div>
 
@@ -563,8 +538,7 @@ export function LineupPage() {
                     </button>
                     <button
                       onClick={() => assignPlayer(shape.slotId, null)}
-                      className="text-[12px] px-1 transition-colors"
-                      style={{ color: "rgba(190,197,204,0.25)" }}
+                      className="text-meta px-1 transition-colors text-fg-ghost"
                     >
                       ×
                     </button>
@@ -585,43 +559,57 @@ export function LineupPage() {
                 <div className="px-5 pb-4">
                   {/* Filters */}
                   <div className="flex flex-wrap items-center gap-2 mb-3">
-                    <input
+                    <Input
                       type="text"
                       placeholder="Search players…"
                       value={search}
                       onChange={(e) => setSearch(e.target.value)}
-                      className="flex-1 min-w-[140px] rounded-xl px-3.5 py-2 text-[12px] border focus:outline-none transition-colors"
-                      style={{
-                        background: "rgba(255,255,255,0.03)",
-                        borderColor: "rgba(255,255,255,0.06)",
-                        color: "#bec5cc",
-                      }}
+                      className="flex-1 min-w-[140px] rounded-xl border-[rgba(255,255,255,0.06)] px-3.5 py-2 text-meta text-text-2"
                     />
                     {regions.length > 1 && (
-                      <select
-                        value={regionFilter}
-                        onChange={(e) => { setRegionFilter(e.target.value); setTeamFilter(""); }}
-                        className="rounded-xl px-3 py-2 text-[12px] border focus:outline-none appearance-none cursor-pointer"
-                        style={{ background: "rgba(255,255,255,0.03)", borderColor: "rgba(255,255,255,0.06)", color: "#bec5cc" }}
+                      <Select
+                        value={regionFilter || ALL_REGIONS}
+                        onValueChange={(v) => {
+                          setRegionFilter(v === ALL_REGIONS ? "" : v ?? "");
+                          setTeamFilter("");
+                        }}
                       >
-                        <option value="" style={{ background: "#0e0e16" }}>All regions</option>
-                        {regions.map((r) => (
-                          <option key={r} value={r} style={{ background: "#0e0e16" }}>{r}</option>
-                        ))}
-                      </select>
+                        <SelectTrigger className="rounded-xl border-[rgba(255,255,255,0.06)] text-meta text-text-2">
+                          <SelectValue>
+                            {(value: string) => (value === ALL_REGIONS ? "All regions" : value)}
+                          </SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={ALL_REGIONS}>All regions</SelectItem>
+                          {regions.map((r) => (
+                            <SelectItem key={r} value={r}>
+                              {r}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     )}
                     {teams.length > 1 && (
-                      <select
-                        value={teamFilter}
-                        onChange={(e) => setTeamFilter(e.target.value)}
-                        className="rounded-xl px-3 py-2 text-[12px] border focus:outline-none appearance-none cursor-pointer"
-                        style={{ background: "rgba(255,255,255,0.03)", borderColor: "rgba(255,255,255,0.06)", color: "#bec5cc" }}
+                      <Select
+                        value={teamFilter || ALL_TEAMS}
+                        onValueChange={(v) => setTeamFilter(v === ALL_TEAMS ? "" : v ?? "")}
                       >
-                        <option value="" style={{ background: "#0e0e16" }}>All teams</option>
-                        {teams.map(([id, label]) => (
-                          <option key={id} value={id} style={{ background: "#0e0e16" }}>{label}</option>
-                        ))}
-                      </select>
+                        <SelectTrigger className="rounded-xl border-[rgba(255,255,255,0.06)] text-meta text-text-2">
+                          <SelectValue>
+                            {(value: string) =>
+                              value === ALL_TEAMS ? "All teams" : teams.find(([id]) => id === value)?.[1] ?? value
+                            }
+                          </SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={ALL_TEAMS}>All teams</SelectItem>
+                          {teams.map(([id, label]) => (
+                            <SelectItem key={id} value={id}>
+                              {label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     )}
                   </div>
 
@@ -635,7 +623,7 @@ export function LineupPage() {
                         />
                       ))
                     ) : (
-                      <span className="text-[12px]" style={{ color: "rgba(190,197,204,0.22)" }}>
+                      <span className="text-meta text-[rgba(190,197,204,0.22)]">
                         {players.filter((p) => p.position === shape.position).length === 0
                           ? "No players in catalog — run roster sync"
                           : "No players match these filters"}
@@ -654,36 +642,27 @@ export function LineupPage() {
         <div className="flex items-center justify-between">
           <div>
             {error && (
-              <p className="text-[12px]" style={{ color: "rgba(255,120,120,0.8)" }}>
+              <p className="text-meta text-destructive-foreground" role="alert">
                 {error}
               </p>
             )}
           </div>
           <div className="flex gap-3">
-            <button
+            <Button
+              variant="muted"
               onClick={handleSave}
               disabled={saving || !isComplete || isOverBudget}
-              className="px-5 py-2.5 rounded-xl text-[13px] border transition-all disabled:opacity-25 disabled:cursor-not-allowed"
-              style={{
-                background: "rgba(255,255,255,0.04)",
-                borderColor: "rgba(255,255,255,0.08)",
-                color: "rgba(210,213,216,0.7)",
-              }}
+              className={cn("rounded-xl px-5 py-2.5 bg-white/[0.04] text-[rgba(210,213,216,0.7)]")}
             >
               {saving ? "Saving…" : lineupId ? "Update Draft" : "Save Draft"}
-            </button>
-            <button
+            </Button>
+            <Button
               onClick={handleLock}
               disabled={locking || !lineupId || !isComplete || !hasCaptain || isOverBudget}
-              className="px-6 py-2.5 rounded-xl text-[13px] font-medium border transition-all disabled:opacity-25 disabled:cursor-not-allowed"
-              style={{
-                background: "rgba(213,185,204,0.1)",
-                borderColor: "rgba(213,185,204,0.22)",
-                color: "#d5b9cc",
-              }}
+              className="rounded-xl px-6 py-2.5 font-medium bg-primary/10 border-primary/[0.22]"
             >
               {locking ? "Locking…" : "Lock Lineup"}
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -693,9 +672,7 @@ export function LineupPage() {
           className="rounded-2xl p-5 border text-center"
           style={{ background: "rgba(191,208,202,0.04)", borderColor: "rgba(191,208,202,0.12)" }}
         >
-          <p className="text-[13px]" style={{ color: "#bfd0ca" }}>
-            Lineup locked · {totalSpend}c spent
-          </p>
+          <p className="text-ui text-secondary">Lineup locked · {totalSpend}c spent</p>
         </div>
       )}
     </div>
