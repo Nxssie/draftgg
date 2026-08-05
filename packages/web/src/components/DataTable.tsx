@@ -11,9 +11,11 @@ export type Column = {
   numeric?: boolean;
   /** horizontal cell padding, per column — some tables use px-4 on one column */
   padX?: string;
+  /** vertical cell padding, per column — empty when the row itself carries padding instead */
+  padY?: string;
 };
 
-const Ctx = createContext<{ template: string; byKey: Map<string, Column> } | null>(null);
+const Ctx = createContext<{ template: string; gap?: string; byKey: Map<string, Column> } | null>(null);
 
 function useTable() {
   const ctx = useContext(Ctx);
@@ -27,36 +29,57 @@ export function DataTable({
   columns,
   children,
   className,
+  gap,
 }: {
   columns: Column[];
   children: ReactNode;
   className?: string;
+  /** column gap for tables whose spacing comes from a grid gap instead of per-cell padding */
+  gap?: string;
 }) {
   const value = useMemo(
     () => ({
       template: columns.map((c) => c.width).join(" "),
+      gap,
       byKey: new Map(columns.map((c) => [c.key, c])),
     }),
-    [columns],
+    [columns, gap],
   );
   return (
     <Ctx.Provider value={value}>
-      <div role="table" className={cn("overflow-hidden rounded-2xl border border-line bg-surface-sunken", className)}>
-        <div role="rowgroup" className="contents">
-          {children}
+      {/* Fixed-px + 1fr tracks don't reflow at narrow widths — scroll
+       * horizontally instead of squeezing columns unreadable on mobile. */}
+      <div className="overflow-x-auto">
+        <div
+          role="table"
+          className={cn("min-w-fit overflow-hidden rounded-2xl border border-line bg-surface-sunken", className)}
+        >
+          <div role="rowgroup" className="contents">
+            {children}
+          </div>
         </div>
       </div>
     </Ctx.Provider>
   );
 }
 
-DataTable.Header = function Header({ columns }: { columns: Column[] }) {
-  const { template } = useTable();
+DataTable.Header = function Header({
+  columns,
+  className,
+  labelClassName,
+}: {
+  columns: Column[];
+  /** row wrapper override — different tables use a slightly different header rule color */
+  className?: string;
+  /** per-cell text override — tracking/color drift between tables (eyebrow is not one fixed recipe) */
+  labelClassName?: string;
+}) {
+  const { template, gap } = useTable();
   return (
     <div
       role="row"
-      className="grid items-center border-b border-white/[0.05]"
-      style={{ gridTemplateColumns: template }}
+      className={cn("grid items-center border-b border-white/[0.05]", className)}
+      style={{ gridTemplateColumns: template, columnGap: gap }}
     >
       {columns.map((c) => (
         <span
@@ -64,6 +87,7 @@ DataTable.Header = function Header({ columns }: { columns: Column[] }) {
           role="columnheader"
           className={cn(
             "py-3 text-eyebrow uppercase tracking-eyebrow-sm text-fg-ghost",
+            labelClassName,
             c.padX ?? "px-5",
             ALIGN[c.align ?? "left"],
           )}
@@ -79,17 +103,19 @@ DataTable.Row = function Row({
   children,
   isLast,
   className,
+  style,
 }: {
   children: ReactNode;
   isLast?: boolean;
   className?: string;
+  style?: CSSProperties;
 }) {
-  const { template } = useTable();
+  const { template, gap } = useTable();
   return (
     <div
       role="row"
       className={cn("grid items-center", !isLast && "border-b border-line-subtle", className)}
-      style={{ gridTemplateColumns: template }}
+      style={{ gridTemplateColumns: template, columnGap: gap, ...style }}
     >
       {children}
     </div>
@@ -112,7 +138,7 @@ DataTable.Cell = function Cell({
   return (
     <div
       role="cell"
-      className={cn("py-4", c?.padX ?? "px-5", ALIGN[c?.align ?? "left"], c?.numeric && "font-mono", className)}
+      className={cn(c?.padY ?? "py-4", c?.padX ?? "px-5", ALIGN[c?.align ?? "left"], c?.numeric && "font-mono", className)}
       style={style}
     >
       {children}
