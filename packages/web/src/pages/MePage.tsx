@@ -1,7 +1,14 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { MatchHistoryRow, QUEUE_FILTER_OPTIONS, type MatchHistoryMatch, type QueueFilter } from "../components/MatchHistoryRow";
-import { useDdragonVersion } from "../components/RiotIcons";
+import { MatchHistoryRow, QUEUE_FILTER_OPTIONS, type MatchHistoryMatch, type QueueFilter } from "@/components/MatchHistoryRow";
+import { useDdragonVersion } from "@/components/RiotIcons";
 import { formatRelative } from "@/lib/format";
+import { PageHeader } from "@/components/PageHeader";
+import { EmptyState } from "@/components/EmptyState";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 type LinkedAccount = {
   userId: string;
@@ -64,62 +71,48 @@ function LinkAccountForm({ onLinked }: { onLinked: () => void }) {
     }
   };
 
-  const inputStyle = {
-    background: "rgba(255,255,255,0.03)",
-    borderColor: "rgba(255,255,255,0.08)",
-    color: "#d2d5d8",
-  } as const;
-
   return (
-    <form onSubmit={submit} className="rounded-2xl border p-6 space-y-4"
-      style={{ background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.055)" }}>
-      <p className="text-[13px]" style={{ color: "rgba(190,197,204,0.45)" }}>
-        Link your Riot ID to track your solo queue matches.
-      </p>
+    <form onSubmit={submit} className="rounded-2xl border border-line bg-surface p-6 space-y-4">
+      <p className="text-ui text-[rgba(190,197,204,0.45)]">Link your Riot ID to track your solo queue matches.</p>
       <div className="flex flex-wrap items-center gap-3">
-        <input
+        <Input
           value={gameName}
           onChange={(e) => setGameName(e.target.value)}
           placeholder="Game name"
           required
-          className="px-3.5 py-2 rounded-lg border text-[13px] outline-none w-44"
-          style={inputStyle}
+          className="w-44"
         />
-        <span className="text-[15px]" style={{ color: "rgba(210,213,216,0.25)" }}>#</span>
-        <input
+        <span className="text-[15px] text-fg-glyph">#</span>
+        <Input
           value={tagLine}
           onChange={(e) => setTagLine(e.target.value)}
           placeholder="Tag"
           required
-          className="px-3.5 py-2 rounded-lg border text-[13px] outline-none w-24"
-          style={inputStyle}
+          className="w-24"
         />
-        <select
-          value={platform}
-          onChange={(e) => setPlatform(e.target.value)}
-          className="px-3.5 py-2 rounded-lg border text-[13px] outline-none"
-          style={inputStyle}
-        >
-          {PLATFORMS.map((p) => (
-            <option key={p.id} value={p.id} style={{ background: "#0b0d0f" }}>
-              {p.label}
-            </option>
-          ))}
-        </select>
-        <button
-          type="submit"
-          disabled={submitting}
-          className="text-[13px] px-4 py-2 rounded-lg border transition-all disabled:opacity-40"
-          style={{
-            background: "rgba(213,185,204,0.08)",
-            borderColor: "rgba(213,185,204,0.2)",
-            color: "#d5b9cc",
-          }}
-        >
+        <Select value={platform} onValueChange={(v) => v && setPlatform(v)}>
+          <SelectTrigger>
+            <SelectValue>
+              {(value: string) => PLATFORMS.find((p) => p.id === value)?.label ?? value}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {PLATFORMS.map((p) => (
+              <SelectItem key={p.id} value={p.id}>
+                {p.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Button type="submit" disabled={submitting}>
           {submitting ? "Linking…" : "Link account"}
-        </button>
+        </Button>
       </div>
-      {error && <p className="text-[12px]" style={{ color: "#d5b9cc" }}>{error}</p>}
+      {error && (
+        <p className="text-meta text-destructive-foreground" role="alert">
+          {error}
+        </p>
+      )}
     </form>
   );
 }
@@ -214,71 +207,50 @@ export function MePage() {
   };
 
   if (!authChecked) {
-    return <div className="h-40 rounded-2xl animate-pulse" style={{ background: "rgba(255,255,255,0.02)" }} />;
+    return <Skeleton className="h-40 rounded-2xl bg-surface" />;
   }
 
   if (!loggedIn) {
-    return (
-      <div className="rounded-2xl p-10 text-center border"
-        style={{ background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.055)" }}>
-        <p className="text-[13px]" style={{ color: "rgba(190,197,204,0.3)" }}>
-          Sign in with Discord to track your solo queue matches.
-        </p>
-      </div>
-    );
+    return <EmptyState>Sign in with Discord to track your solo queue matches.</EmptyState>;
   }
 
   return (
     <div className="space-y-8">
-      {/* Header */}
-      <div className="border-b pb-6" style={{ borderColor: "rgba(255,255,255,0.055)" }}>
-        <p className="text-[10px] uppercase tracking-[0.18em] mb-2" style={{ color: "rgba(190,197,204,0.28)" }}>
-          Solo Queue
-        </p>
-        <h1 className="text-2xl xl:text-3xl font-semibold tracking-tight" style={{ color: "#d2d5d8" }}>
-          My Matches
-        </h1>
-      </div>
+      <PageHeader eyebrow="Solo Queue" title="My Matches" />
 
       {/* Linked accounts */}
       {accounts.length > 0 && (
         <div className="space-y-2">
           {accounts.map((a) => (
-            <div key={`${a.gameId}-${a.platform}`}
-              className="flex items-center justify-between rounded-2xl px-5 py-3.5 border"
-              style={{ background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.055)" }}>
+            <div
+              key={`${a.gameId}-${a.platform}`}
+              className="flex items-center justify-between rounded-2xl border border-line bg-surface px-5 py-3.5"
+            >
               <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-lg flex items-center justify-center border"
-                  style={{ background: "rgba(191,208,202,0.08)", borderColor: "rgba(191,208,202,0.2)" }}>
-                  <span className="text-[11px] font-semibold uppercase" style={{ color: "#bfd0ca" }}>
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-secondary-line bg-secondary-tint">
+                  <span className="text-[11px] font-semibold uppercase text-secondary">
                     {a.gameName[0]?.toUpperCase()}
                   </span>
                 </div>
                 <div>
-                  <p className="text-[14px]" style={{ color: "#d2d5d8" }}>
+                  <p className="text-[14px] text-foreground">
                     {a.gameName}
-                    <span style={{ color: "rgba(210,213,216,0.3)" }}>#{a.tagLine}</span>
+                    <span className="text-[rgba(210,213,216,0.3)]">#{a.tagLine}</span>
                   </p>
-                  <p className="text-[11px] uppercase tracking-wide" style={{ color: "rgba(190,197,204,0.3)" }}>
+                  <p className="text-label uppercase tracking-wide text-fg-subtle">
                     {PLATFORMS.find((p) => p.id === a.platform)?.label ?? a.platform}
-                    {a.lastSyncAt
-                      ? ` · synced ${formatRelative(a.lastSyncAt)}`
-                      : " · first sync pending"}
+                    {a.lastSyncAt ? ` · synced ${formatRelative(a.lastSyncAt)}` : " · first sync pending"}
                   </p>
                 </div>
               </div>
-              <button
+              <Button
+                variant="secondary"
+                size="xs"
                 onClick={() => triggerSync(a.platform)}
                 disabled={syncing === a.platform}
-                className="text-[12px] px-3 py-1.5 rounded-lg border transition-all disabled:opacity-40"
-                style={{
-                  background: "rgba(191,208,202,0.06)",
-                  borderColor: "rgba(191,208,202,0.18)",
-                  color: "#bfd0ca",
-                }}
               >
                 {syncing === a.platform ? "Queued…" : "Sync now"}
-              </button>
+              </Button>
             </div>
           ))}
         </div>
@@ -288,42 +260,39 @@ export function MePage() {
 
       {/* Match history */}
       <div className="flex items-center justify-between">
-        <p className="text-[10px] uppercase tracking-[0.18em]" style={{ color: "rgba(190,197,204,0.28)" }}>
-          Match History
-        </p>
-        <div className="flex items-center gap-1.5">
+        <p className="eyebrow">Match History</p>
+        <ToggleGroup
+          value={[String(queueFilter)]}
+          onValueChange={(v) => {
+            const next = v[0];
+            if (next) setQueueFilter(next === "all" ? "all" : (Number(next) as QueueFilter));
+          }}
+          size="sm"
+        >
           {QUEUE_FILTER_OPTIONS.map((opt) => (
-            <button
+            <ToggleGroupItem
               key={opt.id}
-              onClick={() => setQueueFilter(opt.id)}
-              className="text-[12px] px-3 py-1.5 rounded-lg border transition-all"
-              style={
-                queueFilter === opt.id
-                  ? { background: "rgba(213,185,204,0.08)", borderColor: "rgba(213,185,204,0.2)", color: "#d5b9cc" }
-                  : { background: "transparent", borderColor: "rgba(255,255,255,0.06)", color: "rgba(190,197,204,0.35)" }
-              }
+              value={String(opt.id)}
+              className="rounded-lg bg-transparent border-white/[0.06]"
             >
               {opt.label}
-            </button>
+            </ToggleGroupItem>
           ))}
-        </div>
+        </ToggleGroup>
       </div>
 
       {matchesLoading ? (
         <div className="space-y-2">
           {[0, 1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-14 rounded-2xl animate-pulse" style={{ background: "rgba(255,255,255,0.02)" }} />
+            <Skeleton key={i} className="h-14 rounded-2xl bg-surface" />
           ))}
         </div>
       ) : accounts.length > 0 && matches.length === 0 ? (
-        <div className="rounded-2xl p-10 text-center border"
-          style={{ background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.055)" }}>
-          <p className="text-[13px]" style={{ color: "rgba(190,197,204,0.3)" }}>
-            {queueFilter === "all"
-              ? "No matches synced yet — the first sync runs within a few minutes of linking."
-              : "No matches in this queue yet."}
-          </p>
-        </div>
+        <EmptyState>
+          {queueFilter === "all"
+            ? "No matches synced yet — the first sync runs within a few minutes of linking."
+            : "No matches in this queue yet."}
+        </EmptyState>
       ) : matches.length > 0 ? (
         <div>
           <div className="space-y-2 max-h-[560px] overflow-y-auto pr-1">
@@ -340,14 +309,15 @@ export function MePage() {
           </div>
           {matchesHasMore && (
             <div className="flex justify-center pt-3">
-              <button
+              <Button
+                variant="muted"
+                size="xs"
+                className="px-4 py-2 text-[rgba(190,197,204,0.5)]"
                 onClick={loadMoreMatches}
                 disabled={loadingMore}
-                className="text-[12px] px-4 py-2 rounded-lg border transition-all disabled:opacity-40"
-                style={{ background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.08)", color: "rgba(190,197,204,0.5)" }}
               >
                 {loadingMore ? "Loading…" : "Load more"}
-              </button>
+              </Button>
             </div>
           )}
         </div>
