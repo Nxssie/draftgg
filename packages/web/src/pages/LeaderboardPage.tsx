@@ -308,7 +308,7 @@ export function LeaderboardPage() {
                   />
 
                   {deleteError && (
-                    <p className="mb-4 text-meta text-destructive-text-legacy" role="alert">
+                    <p className="mb-4 text-meta text-destructive-foreground" role="alert">
                       {deleteError}
                     </p>
                   )}

@@ -15,7 +15,7 @@ const twMerge = extendTailwindMerge({
         "fg-label", "fg-muted", "fg-subtle", "fg-faint", "fg-ghost", "fg-glyph",
         "primary-tint", "primary-line",
         "secondary-tint", "secondary-line", "secondary-tint-strong", "secondary-line-strong",
-        "destructive-tint", "destructive-line", "destructive-text-legacy",
+        "destructive-tint", "destructive-line",
         "ink", "pink", "green", "cream", "text-1", "text-2",
         "win", "win-fg", "loss", "loss-fg", "gold",
       ],

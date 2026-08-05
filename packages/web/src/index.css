@@ -40,10 +40,6 @@
   --muted:      rgba(255,255,255,0.03);     --muted-foreground: rgba(190,197,204,0.35);
   --accent:     rgba(255,255,255,0.05);     --accent-foreground: var(--dg-text-1);
   --destructive: var(--dg-danger);          --destructive-foreground: var(--dg-danger-fg);
-  /* the genuine duplicate red (LeaguesPage/LeaderboardPage inline error text)
-   * — scheduled for deletion; migrate call sites to --destructive-foreground
-   * as each page is touched, do not adopt it anywhere new. */
-  --destructive-text-legacy: rgba(255,120,120,0.8);
   --border: rgba(255,255,255,0.055);
   --input:  rgba(255,255,255,0.07);
   --ring:   rgba(213,185,204,0.45);
@@ -119,7 +115,6 @@ body {
   --color-muted: var(--muted);                --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);              --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);    --color-destructive-foreground: var(--destructive-foreground);
-  --color-destructive-text-legacy: var(--destructive-text-legacy);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
