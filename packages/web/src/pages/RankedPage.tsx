@@ -1,8 +1,16 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
-import { TierBadge, TIER_COLORS } from "../components/TierBadge";
-import { ArrowUpRightIcon } from "../components/icons";
-import { useDdragonVersion } from "../components/RiotIcons";
+import { TierBadge, TIER_COLORS } from "@/components/TierBadge";
+import { ArrowUpRightIcon } from "@/components/icons";
+import { useDdragonVersion } from "@/components/RiotIcons";
+import { formatRelative } from "@/lib/format";
+import { PageHeader } from "@/components/PageHeader";
+import { DataTable, type Column } from "@/components/DataTable";
+import { EmptyState } from "@/components/EmptyState";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 type RankedEntry = {
   rank: number;
@@ -25,13 +33,6 @@ type RankedData = {
   entries: RankedEntry[];
 };
 
-export function formatRelative(ts: number): string {
-  const diff = Date.now() / 1000 - ts;
-  if (diff < 3600) return `${Math.max(1, Math.floor(diff / 60))}m ago`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
-  return `${Math.floor(diff / 86400)}d ago`;
-}
-
 // Podium treatment for the top 3 — medal color and a faint row tint so the
 // trio reads as a podium without breaking the table's quiet rhythm.
 // Colors reuse the tier palette above (GOLD / SILVER / BRONZE).
@@ -40,6 +41,16 @@ const PODIUM: Record<number, { color: string; tint: string }> = {
   2: { color: TIER_COLORS.SILVER, tint: "rgba(192,199,204,0.035)" },
   3: { color: TIER_COLORS.BRONZE, tint: "rgba(176,141,87,0.04)" },
 };
+
+// This table's spacing comes from a grid gap + uniform row padding (see the
+// gap prop below), not per-cell padding — so every column opts out of it.
+const RANKED_COLUMNS: Column[] = [
+  { key: "rank", label: "#", width: "44px", padX: "", padY: "" },
+  { key: "player", label: "Player", width: "1fr", padX: "", padY: "" },
+  { key: "tier", label: "Rank", width: "108px", align: "center", padX: "", padY: "" },
+  { key: "record", label: "W–L", width: "140px", align: "right", padX: "", padY: "" },
+  { key: "link", width: "40px", padX: "", padY: "" },
+];
 
 function RankMedal({ rank, color }: { rank: number; color: string }) {
   return (
@@ -79,140 +90,117 @@ export function RankedPage() {
 
   return (
     <div className="space-y-8">
-      <div className="border-b pb-6" style={{ borderColor: "rgba(255,255,255,0.055)" }}>
-        <p className="text-[10px] uppercase tracking-[0.18em] mb-2" style={{ color: "rgba(190,197,204,0.28)" }}>
-          Ranked
-        </p>
-        <h1 className="text-2xl xl:text-3xl font-semibold tracking-tight" style={{ color: "#d2d5d8" }}>
-          Ranked Leaderboard
-        </h1>
-      </div>
+      <PageHeader eyebrow="Ranked" title="Ranked Leaderboard" />
 
       {/* Queue filter */}
       {queues.length > 0 && (
-        <div className="flex items-center gap-2">
-          {queues.map((q) => {
-            const active = (queue ?? queues[0].id) === q.id;
-            return (
-              <button
-                key={q.id}
-                onClick={() => setQueue(q.id)}
-                className="text-[13px] px-4 py-2 rounded-lg border transition-all"
-                style={
-                  active
-                    ? {
-                        background: "rgba(213,185,204,0.08)",
-                        borderColor: "rgba(213,185,204,0.2)",
-                        color: "#d5b9cc",
-                      }
-                    : {
-                        background: "rgba(255,255,255,0.02)",
-                        borderColor: "rgba(255,255,255,0.08)",
-                        color: "rgba(190,197,204,0.35)",
-                      }
-                }
-              >
-                {q.label}
-              </button>
-            );
-          })}
-        </div>
+        <ToggleGroup value={[queue ?? queues[0].id]} onValueChange={(v) => v[0] && setQueue(v[0])}>
+          {queues.map((q) => (
+            <ToggleGroupItem key={q.id} value={q.id}>
+              {q.label}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
       )}
 
       {/* Loading */}
       {loading && (
         <div className="space-y-2">
           {[0, 1, 2, 3, 4].map((i) => (
-            <div key={i} className="h-16 rounded-2xl animate-pulse" style={{ background: "rgba(255,255,255,0.02)" }} />
+            <Skeleton key={i} className="h-16 rounded-2xl bg-surface" />
           ))}
         </div>
       )}
 
       {/* Empty */}
       {!loading && data && data.entries.length === 0 && (
-        <div className="rounded-2xl p-10 text-center border"
-          style={{ background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.055)" }}>
-          <p className="text-[13px]" style={{ color: "rgba(190,197,204,0.3)" }}>
-            No ranked players yet — link your Riot account from the Me page.
-          </p>
-        </div>
+        <EmptyState>No ranked players yet — link your Riot account from the Me page.</EmptyState>
       )}
 
       {/* Table */}
       {!loading && data && data.entries.length > 0 && (
-        <div className="rounded-2xl border"
-          style={{ background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.055)" }}>
-          {/* Column headers */}
-          <div className="grid grid-cols-[44px_1fr_108px_140px_40px] items-center gap-4 px-5 py-3 border-b rounded-t-2xl"
-            style={{ borderColor: "rgba(255,255,255,0.055)" }}>
-            <span className="text-[10px] uppercase tracking-[0.14em]" style={{ color: "rgba(190,197,204,0.28)" }}>#</span>
-            <span className="text-[10px] uppercase tracking-[0.14em]" style={{ color: "rgba(190,197,204,0.28)" }}>Player</span>
-            <span className="text-[10px] uppercase tracking-[0.14em] text-center" style={{ color: "rgba(190,197,204,0.28)" }}>Rank</span>
-            <span className="text-[10px] uppercase tracking-[0.14em] text-right" style={{ color: "rgba(190,197,204,0.28)" }}>W–L</span>
-            <span />
-          </div>
+        <DataTable columns={RANKED_COLUMNS} className="bg-surface" gap="1rem">
+          <DataTable.Header
+            columns={RANKED_COLUMNS}
+            className="border-line rounded-t-2xl px-5"
+            labelClassName="tracking-eyebrow-xs text-fg-faint"
+          />
 
-          {data.entries.map((e) => {
+          {data.entries.map((e, i) => {
             const total = e.wins + e.losses;
             const winrate = total > 0 ? Math.round((e.wins / total) * 100) : 0;
             const podium = PODIUM[e.rank];
             return (
-              <div key={`${e.account.gameName}#${e.account.tagLine}`}
-                className="grid grid-cols-[44px_1fr_108px_140px_40px] items-center gap-4 px-5 py-3 border-b last:border-b-0 last:rounded-b-2xl"
-                style={podium
-                  ? { borderColor: "rgba(255,255,255,0.035)", background: podium.tint }
-                  : { borderColor: "rgba(255,255,255,0.035)" }}>
-                {podium ? (
-                  <RankMedal rank={e.rank} color={podium.color} />
-                ) : (
-                  <span className="text-[14px] font-mono" style={{ color: "rgba(190,197,204,0.5)" }}>
-                    {e.rank}
-                  </span>
-                )}
-                <div className="flex items-center gap-3 min-w-0">
-                  {e.account.profileIconId && ddragonVersion ? (
-                    <img
-                      src={`https://ddragon.leagueoflegends.com/cdn/${ddragonVersion}/img/profileicon/${e.account.profileIconId}.png`}
-                      alt={e.account.gameName} className="w-8 h-8 rounded-full shrink-0"
-                      style={{ outline: "1px solid rgba(213,185,204,0.2)" }} />
+              <DataTable.Row
+                key={`${e.account.gameName}#${e.account.tagLine}`}
+                isLast={i === data.entries.length - 1}
+                className="px-5 py-3"
+                style={podium ? { background: podium.tint } : undefined}
+              >
+                <DataTable.Cell col="rank">
+                  {podium ? (
+                    <RankMedal rank={e.rank} color={podium.color} />
                   ) : (
-                    <div className="w-8 h-8 rounded-full flex items-center justify-center text-[11px] font-medium border shrink-0"
-                      style={{ background: "rgba(213,185,204,0.1)", borderColor: "rgba(213,185,204,0.2)", color: "#d5b9cc" }}>
-                      {e.account.gameName[0]?.toUpperCase()}
-                    </div>
+                    <span className="text-[14px] font-mono text-[rgba(190,197,204,0.5)]">{e.rank}</span>
                   )}
-                  <div className="min-w-0">
-                    <p className="text-[14px] truncate" style={{ color: "#d2d5d8" }}>
-                      {e.account.gameName}
-                      <span style={{ color: "rgba(210,213,216,0.3)" }}>#{e.account.tagLine}</span>
-                    </p>
-                    <p className="text-[11px] truncate" style={{ color: "rgba(190,197,204,0.3)" }}>
-                      {e.account.platform.toUpperCase()}
-                    </p>
+                </DataTable.Cell>
+                <DataTable.Cell col="player">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Avatar className="size-8 after:hidden">
+                      {e.account.profileIconId && ddragonVersion && (
+                        <AvatarImage
+                          src={`https://ddragon.leagueoflegends.com/cdn/${ddragonVersion}/img/profileicon/${e.account.profileIconId}.png`}
+                          alt={e.account.gameName}
+                          style={{ outline: "1px solid rgba(213,185,204,0.2)" }}
+                        />
+                      )}
+                      <AvatarFallback className="border border-primary-line bg-primary-tint text-[11px] font-medium text-primary">
+                        {e.account.gameName[0]?.toUpperCase()}
+                      </AvatarFallback>
+                    </Avatar>
+                    <div className="min-w-0">
+                      <p className="text-[14px] truncate text-foreground">
+                        {e.account.gameName}
+                        <span className="text-[rgba(210,213,216,0.3)]">#{e.account.tagLine}</span>
+                      </p>
+                      <p className="text-label truncate text-fg-subtle">{e.account.platform.toUpperCase()}</p>
+                    </div>
                   </div>
-                </div>
-                <TierBadge tier={e.tier} division={e.division} leaguePoints={e.leaguePoints} />
-                <div className="text-right shrink-0">
-                  <p className="text-[13px] font-mono" style={{ color: "#d2d5d8" }}>
-                    {e.wins}<span style={{ color: "rgba(210,213,216,0.25)" }}>–</span>{e.losses}
+                </DataTable.Cell>
+                <DataTable.Cell col="tier">
+                  <TierBadge tier={e.tier} division={e.division} leaguePoints={e.leaguePoints} />
+                </DataTable.Cell>
+                <DataTable.Cell col="record">
+                  <p className="text-ui font-mono text-foreground">
+                    {e.wins}
+                    <span className="text-fg-glyph">–</span>
+                    {e.losses}
                   </p>
-                  <p className="text-[11px]" style={{ color: "rgba(190,197,204,0.3)" }}>
+                  <p className="text-label text-fg-subtle">
                     {winrate}% · {formatRelative(e.updatedAt)}
                   </p>
-                </div>
-                <Link
-                  to={`/ranked/players/${e.puuid}?queue=${queue ?? queues[0].id}`}
-                  aria-label={`View ${e.account.gameName}'s profile`}
-                  title={`View ${e.account.gameName}'s profile`}
-                  className="w-9 h-9 -mr-2 rounded-lg flex items-center justify-center transition-colors hover:bg-white/[0.05]"
-                  style={{ color: "rgba(190,197,204,0.25)" }}
-                >
-                  <ArrowUpRightIcon className="w-4 h-4" />
-                </Link>
-              </div>
+                </DataTable.Cell>
+                <DataTable.Cell col="link">
+                  <Button
+                    render={
+                      <Link
+                        to={`/ranked/players/${e.puuid}?queue=${queue ?? queues[0].id}`}
+                        aria-label={`View ${e.account.gameName}'s profile`}
+                        title={`View ${e.account.gameName}'s profile`}
+                      />
+                    }
+                    nativeButton={false}
+                    variant="bare"
+                    size="icon"
+                    className="-mr-2"
+                  >
+                    <ArrowUpRightIcon className="w-4 h-4" />
+                  </Button>
+                </DataTable.Cell>
+              </DataTable.Row>
             );
           })}
-        </div>
+        </DataTable>
       )}
     </div>
   );
