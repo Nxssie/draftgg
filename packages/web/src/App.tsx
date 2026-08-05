@@ -1,5 +1,12 @@
 import { Routes, Route, Link, useLocation } from "react-router-dom";
 import { useState, useEffect } from "react";
+import { Menu } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
+import { Separator } from "@/components/ui/separator";
+import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { HomePage } from "./pages/HomePage";
 import { LeaguesPage } from "./pages/LeaguesPage";
 import { LineupPage } from "./pages/LineupPage";
@@ -9,6 +16,8 @@ import { MePage } from "./pages/MePage";
 import { RankedPage } from "./pages/RankedPage";
 import { PlayerDetailPage } from "./pages/PlayerDetailPage";
 import { AdminPage } from "./pages/AdminPage";
+
+type User = { username: string; avatarUrl: string | null; isAdmin?: boolean };
 
 export function App() {
   return (
@@ -33,7 +42,8 @@ export function App() {
 
 function Nav() {
   const location = useLocation();
-  const [user, setUser] = useState<{ username: string; avatarUrl: string | null; isAdmin?: boolean } | null | undefined>(undefined);
+  const [user, setUser] = useState<User | null | undefined>(undefined);
+  const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
     fetch("/api/auth/me", { credentials: "include" })
@@ -42,26 +52,27 @@ function Nav() {
       .catch(() => setUser(null));
   }, []);
 
-  const link = (to: string, label: string) => (
-    <Link
-      to={to}
-      className="text-[13px] tracking-wide transition-colors"
-      style={{ color: location.pathname === to ? "#d2d5d8" : "rgba(210,213,216,0.3)" }}
-    >
-      {label}
-    </Link>
-  );
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [location.pathname]);
+
+  const links = [
+    { to: "/", label: "Home" },
+    { to: "/leagues", label: "Fantasy" },
+    { to: "/ranked", label: "Ranked" },
+    ...(user?.isAdmin ? [{ to: "/admin", label: "Admin" }] : []),
+    { to: "/me", label: "Me" },
+  ];
 
   return (
-    <header className="fixed top-0 inset-x-0 z-50 border-b bg-black/20 backdrop-blur-2xl"
-      style={{ borderColor: "rgba(255,255,255,0.05)" }}>
+    <header className="fixed top-0 inset-x-0 z-50 border-b border-white/[0.05] bg-black/20 backdrop-blur-2xl">
       <div className="max-w-5xl xl:max-w-6xl 2xl:max-w-7xl mx-auto px-6 xl:px-10 2xl:px-16">
         <div className="flex items-center justify-between h-14 xl:h-16">
           <Link to="/">
             <span
-              className="text-[15px] font-semibold tracking-tight"
+              className="text-lead font-semibold tracking-tight"
               style={{
-                background: "linear-gradient(to right, #d5b9cc, #bfd0ca)",
+                background: "linear-gradient(to right, var(--color-pink), var(--color-green))",
                 WebkitBackgroundClip: "text",
                 WebkitTextFillColor: "transparent",
               }}
@@ -69,38 +80,103 @@ function Nav() {
               DraftGG
             </span>
           </Link>
-          <nav className="flex items-center gap-7">
-            {link("/", "Home")}
-            {link("/leagues", "Fantasy")}
-            {link("/ranked", "Ranked")}
-            {user?.isAdmin && link("/admin", "Admin")}
-            {link("/me", "Me")}
+
+          {/* Desktop nav — full inline links + account */}
+          <nav className="hidden items-center gap-7 md:flex">
+            {links.map((l) => (
+              <NavLink key={l.to} to={l.to} active={location.pathname === l.to}>
+                {l.label}
+              </NavLink>
+            ))}
             <AuthButton user={user} />
           </nav>
+
+          {/* Mobile — compact account + hamburger menu */}
+          <div className="flex items-center gap-2 md:hidden">
+            <AuthButton user={user} compact />
+            <Popover open={mobileOpen} onOpenChange={setMobileOpen}>
+              <PopoverTrigger
+                render={<Button variant="bare" size="icon" aria-label="Open menu" />}
+              >
+                <Menu className="size-5" />
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-48">
+                <nav className="flex flex-col gap-1">
+                  {links.map((l) => (
+                    <Link
+                      key={l.to}
+                      to={l.to}
+                      className={cn(
+                        "rounded-lg px-3 py-2 text-ui transition-colors",
+                        location.pathname === l.to ? "text-foreground" : "text-fg-subtle",
+                      )}
+                    >
+                      {l.label}
+                    </Link>
+                  ))}
+                  {user && (
+                    <>
+                      <Separator className="my-1" />
+                      <span className="px-3 py-1 text-meta text-fg-subtle">{user.username}</span>
+                      <a href="/auth/logout" className="rounded-lg px-3 py-2 text-ui text-fg-muted">
+                        Sign out
+                      </a>
+                    </>
+                  )}
+                </nav>
+              </PopoverContent>
+            </Popover>
+          </div>
         </div>
       </div>
     </header>
   );
 }
 
-function AuthButton({ user }: { user: { username: string; avatarUrl: string | null } | null | undefined }) {
-  if (user === undefined)
-    return <div className="w-20 h-7 rounded-lg animate-pulse" style={{ background: "rgba(210,213,216,0.06)" }} />;
+function NavLink({ to, active, children }: { to: string; active: boolean; children: React.ReactNode }) {
+  return (
+    <Link
+      to={to}
+      className="text-ui tracking-wide transition-colors"
+      style={{ color: active ? "#d2d5d8" : "rgba(210,213,216,0.3)" }}
+    >
+      {children}
+    </Link>
+  );
+}
+
+function AuthButton({ user, compact = false }: { user: User | null | undefined; compact?: boolean }) {
+  if (user === undefined) return <Skeleton className={compact ? "size-7 rounded-full" : "w-20 h-7 rounded-lg"} />;
 
   if (user) {
+    if (compact) {
+      return (
+        <Avatar className="size-7 after:hidden">
+          <AvatarImage
+            src={user.avatarUrl ?? undefined}
+            alt={user.username}
+            style={{ outline: "1px solid rgba(213,185,204,0.2)" }}
+          />
+          <AvatarFallback className="border border-primary-line bg-primary-tint text-[11px] font-medium text-primary">
+            {user.username[0].toUpperCase()}
+          </AvatarFallback>
+        </Avatar>
+      );
+    }
     return (
       <div className="flex items-center gap-3">
-        {user.avatarUrl ? (
-          <img src={user.avatarUrl} alt={user.username} className="w-7 h-7 rounded-full"
-            style={{ outline: "1px solid rgba(213,185,204,0.2)" }} />
-        ) : (
-          <div className="w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-medium border"
-            style={{ background: "rgba(213,185,204,0.1)", borderColor: "rgba(213,185,204,0.2)", color: "#d5b9cc" }}>
+        <Avatar className="size-7 after:hidden">
+          <AvatarImage
+            src={user.avatarUrl ?? undefined}
+            alt={user.username}
+            style={{ outline: "1px solid rgba(213,185,204,0.2)" }}
+          />
+          <AvatarFallback className="border border-primary-line bg-primary-tint text-[11px] font-medium text-primary">
             {user.username[0].toUpperCase()}
-          </div>
-        )}
-        <span className="text-[13px]" style={{ color: "#bec5cc" }}>{user.username}</span>
-        <a href="/auth/logout" className="text-[12px] transition-colors" style={{ color: "rgba(190,197,204,0.35)" }}>
+          </AvatarFallback>
+        </Avatar>
+        <span className="text-ui text-text-2">{user.username}</span>
+        <a href="/auth/logout" className="text-meta text-fg-muted transition-colors">
           sign out
         </a>
       </div>
@@ -108,9 +184,8 @@ function AuthButton({ user }: { user: { username: string; avatarUrl: string | nu
   }
 
   return (
-    <a href="/auth/discord" className="text-[13px] px-3.5 py-1.5 rounded-lg border transition-all"
-      style={{ background: "rgba(213,185,204,0.08)", borderColor: "rgba(213,185,204,0.2)", color: "#d5b9cc" }}>
+    <Button render={<a href="/auth/discord" />} nativeButton={false} size="sm">
       Sign in
-    </a>
+    </Button>
   );
 }
