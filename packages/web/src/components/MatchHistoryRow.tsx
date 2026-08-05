@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
 import { ChampionIcon, ItemIcon } from "./RiotIcons";
 import { formatRelative } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export type MatchHistoryStats = {
   cs?: number;
@@ -122,7 +126,7 @@ function PurchaseTimeline({
       {trips.map((trip, i) => (
         <div key={trip.t} className="flex items-center gap-2">
           {i > 0 && (
-            <svg viewBox="0 0 16 16" fill="none" className="w-5 h-5 shrink-0" style={{ color: "rgba(190,197,204,0.3)" }}>
+            <svg viewBox="0 0 16 16" fill="none" className="w-5 h-5 shrink-0 text-fg-subtle">
               <path d="M6 4l4 4-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           )}
@@ -132,9 +136,7 @@ function PurchaseTimeline({
                 <ItemIcon key={`${id}-${j}`} itemId={id} patch={patch} latestVersion={latestVersion} size={34} />
               ))}
             </div>
-            <span className="text-[12px] font-mono leading-none" style={{ color: "rgba(190,197,204,0.4)" }}>
-              {Math.round(trip.t / 60)} min
-            </span>
+            <span className="text-[12px] font-mono leading-none text-fg-label">{Math.round(trip.t / 60)} min</span>
           </div>
         </div>
       ))}
@@ -156,21 +158,19 @@ export function RatingBadge({ rating }: { rating: number | null }) {
 
   return (
     <div className="shrink-0 rounded-lg border px-2.5 py-1 text-center" style={{ background, borderColor }}>
-      <p className="text-[13px] font-mono font-semibold leading-none" style={{ color }}>
+      <p className="text-ui font-mono font-semibold leading-none" style={{ color }}>
         {rating.toFixed(2)}
       </p>
-      <p className="text-[9px] mt-0.5 uppercase tracking-wide" style={{ color: "rgba(190,197,204,0.3)" }}>
-        Rating
-      </p>
+      <p className="mt-0.5 text-[9px] uppercase tracking-wide text-fg-subtle">Rating</p>
     </div>
   );
 }
 
 function StatCell({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg border px-3 py-2" style={{ background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.055)" }}>
-      <p className="text-[9px] uppercase tracking-[0.12em]" style={{ color: "rgba(190,197,204,0.28)" }}>{label}</p>
-      <p className="text-[14px] font-mono mt-0.5" style={{ color: "#d2d5d8" }}>{value}</p>
+    <div className="rounded-lg border border-line bg-surface px-3 py-2">
+      <p className="text-[9px] uppercase tracking-[0.12em] text-fg-faint">{label}</p>
+      <p className="mt-0.5 text-[14px] font-mono text-foreground">{value}</p>
     </div>
   );
 }
@@ -210,17 +210,13 @@ function MatchupTab({
     return (
       <div className="space-y-1.5">
         {[0, 1, 2, 3, 4].map((i) => (
-          <div key={i} className="h-8 rounded-md animate-pulse" style={{ background: "rgba(255,255,255,0.03)" }} />
+          <Skeleton key={i} className="h-8 rounded-md bg-muted" />
         ))}
       </div>
     );
   }
   if (matchup === "error") {
-    return (
-      <p className="text-[13px]" style={{ color: "rgba(190,197,204,0.3)" }}>
-        Matchup unavailable for this match.
-      </p>
-    );
+    return <p className="text-ui text-fg-subtle">Matchup unavailable for this match.</p>;
   }
 
   const byRole = (teamId: number) =>
@@ -234,15 +230,14 @@ function MatchupTab({
       {byRole(teamId).map((p) => (
         <div
           key={p.puuid}
-          className="flex items-center gap-2 rounded-md px-2 py-1.5"
-          style={p.puuid === puuid ? { background: "rgba(213,185,204,0.08)" } : undefined}
+          className={cn("flex items-center gap-2 rounded-md px-2 py-1.5", p.puuid === puuid && "bg-primary-tint")}
         >
           <ChampionIcon championName={p.championName} patch={patch} win={p.win} latestVersion={latestVersion} />
           <div className="min-w-0 flex-1">
-            <p className="text-[12px] truncate" style={{ color: p.puuid === puuid ? "#d5b9cc" : "#d2d5d8" }}>
+            <p className={cn("text-[12px] truncate", p.puuid === puuid ? "text-primary" : "text-foreground")}>
               {p.gameName}
             </p>
-            <p className="text-[10px] font-mono" style={{ color: "rgba(190,197,204,0.35)" }}>
+            <p className="text-[10px] font-mono text-fg-muted">
               {p.kills}/{p.deaths}/{p.assists}
             </p>
           </div>
@@ -316,80 +311,85 @@ export function MatchHistoryRow({
   }, [open, tab]);
 
   return (
-    <div className="rounded-2xl border"
-      style={{
-        background: match.win ? "rgba(74,222,128,0.04)" : "rgba(248,113,113,0.04)",
-        borderColor: match.win ? "rgba(74,222,128,0.12)" : "rgba(248,113,113,0.12)",
-        boxShadow: match.win ? "0 0 28px rgba(74,222,128,0.06)" : "0 0 28px rgba(248,113,113,0.06)",
-      }}>
-      <button type="button" onClick={() => setOpen((o) => !o)} className="flex w-full items-center gap-4 px-5 py-3 text-left">
+    <Collapsible
+      open={open}
+      onOpenChange={setOpen}
+      render={
+        <div
+          className="rounded-2xl border"
+          style={{
+            background: match.win ? "rgba(74,222,128,0.04)" : "rgba(248,113,113,0.04)",
+            borderColor: match.win ? "rgba(74,222,128,0.12)" : "rgba(248,113,113,0.12)",
+            boxShadow: match.win ? "0 0 28px rgba(74,222,128,0.06)" : "0 0 28px rgba(248,113,113,0.06)",
+          }}
+        />
+      }
+    >
+      <CollapsibleTrigger className="group flex w-full items-center gap-4 px-5 py-3 text-left">
         <ChampionIcon championName={match.championName} patch={match.patch} win={match.win} latestVersion={latestVersion} />
         <div className="flex-1 min-w-0">
-          <p className="text-[14px] truncate" style={{ color: "#d2d5d8" }}>
+          <p className="text-[14px] truncate text-foreground">
             {match.championName}
             {match.role && (
-              <span className="ml-2 text-[11px] uppercase tracking-wide" style={{ color: "rgba(190,197,204,0.3)" }}>
+              <span className="ml-2 text-[11px] uppercase tracking-wide text-fg-subtle">
                 {ROLE_LABELS[match.role] ?? match.role.toLowerCase()}
               </span>
             )}
           </p>
-          <p className="text-[11px]" style={{ color: "rgba(190,197,204,0.3)" }}>
+          <p className="text-label text-fg-subtle">
             {QUEUE_LABELS[match.queueId] ?? `Queue ${match.queueId}`} · {formatMatchDuration(match.durationSec)} · patch{" "}
             {match.patch.split(".").slice(0, 2).join(".")}
           </p>
         </div>
         <div className="text-right shrink-0">
-          <p className="text-[13px] font-mono" style={{ color: "#d2d5d8" }}>
-            {match.kills}<span style={{ color: "rgba(210,213,216,0.25)" }}>/</span>
-            <span style={{ color: "#d5b9cc" }}>{match.deaths}</span>
-            <span style={{ color: "rgba(210,213,216,0.25)" }}>/</span>{match.assists}
+          <p className="text-ui font-mono text-foreground">
+            {match.kills}
+            <span className="text-fg-glyph">/</span>
+            <span className="text-primary">{match.deaths}</span>
+            <span className="text-fg-glyph">/</span>
+            {match.assists}
           </p>
-          <p className="text-[11px]" style={{ color: "rgba(190,197,204,0.3)" }}>
+          <p className="text-label text-fg-subtle">
             {match.stats?.cs ?? 0} CS · {formatRelative(match.playedAt)}
           </p>
         </div>
         <RatingBadge rating={match.rating} />
-        <svg viewBox="0 0 16 16" fill="none"
-          className={`w-4 h-4 shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
-          style={{ color: "rgba(190,197,204,0.4)" }}>
+        <svg
+          viewBox="0 0 16 16"
+          fill="none"
+          className="w-4 h-4 shrink-0 text-fg-label transition-transform group-data-[panel-open]:rotate-180"
+        >
           <path d="M4 6l4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
-      </button>
+      </CollapsibleTrigger>
 
-      {open && (
-        <div className="border-t px-5 py-3 space-y-3" style={{ borderColor: "rgba(255,255,255,0.055)" }}>
-          <div className="flex items-center gap-1.5">
+      <CollapsibleContent>
+        <div className="border-t border-line px-5 py-3 space-y-3">
+          <ToggleGroup value={[tab]} onValueChange={(v) => v[0] && setTab(v[0] as Tab)} size="sm">
             {TABS.map((t) => (
-              <button
+              <ToggleGroupItem
                 key={t.id}
-                onClick={() => setTab(t.id)}
-                className="text-[11px] px-3 py-1.5 rounded-lg border font-medium uppercase tracking-wide transition-all"
-                style={
-                  tab === t.id
-                    ? { background: "rgba(213,185,204,0.08)", borderColor: "rgba(213,185,204,0.2)", color: "#d5b9cc" }
-                    : { background: "transparent", borderColor: "rgba(255,255,255,0.06)", color: "rgba(190,197,204,0.35)" }
-                }
+                value={t.id}
+                className="rounded-lg bg-transparent border-white/[0.06] text-label font-medium uppercase"
               >
                 {t.label}
-              </button>
+              </ToggleGroupItem>
             ))}
-          </div>
+          </ToggleGroup>
 
           {tab === "build" && (
             build === null ? (
               <div className="flex gap-2">
                 {[0, 1, 2, 3, 4, 5].map((i) => (
-                  <div key={i} className="w-8 h-8 rounded-md animate-pulse" style={{ background: "rgba(255,255,255,0.03)" }} />
+                  <Skeleton key={i} className="w-8 h-8 rounded-md bg-muted" />
                 ))}
               </div>
             ) : (
               <>
                 <div>
-                  <p className="text-[11px] uppercase tracking-[0.14em] mb-2" style={{ color: "rgba(190,197,204,0.28)" }}>
-                    Final build
-                  </p>
+                  <p className="mb-2 text-[11px] uppercase tracking-[0.14em] text-fg-faint">Final build</p>
                   {build.items.length === 0 ? (
-                    <p className="text-[13px]" style={{ color: "rgba(190,197,204,0.3)" }}>No build data for this match.</p>
+                    <p className="text-ui text-fg-subtle">No build data for this match.</p>
                   ) : (
                     <div className="flex flex-wrap items-center gap-2.5">
                       {build.items.map((id, i) => (
@@ -400,9 +400,7 @@ export function MatchHistoryRow({
                 </div>
                 {build.itemEvents.length > 0 && (
                   <div>
-                    <p className="text-[11px] uppercase tracking-[0.14em] mb-2" style={{ color: "rgba(190,197,204,0.28)" }}>
-                      Purchases
-                    </p>
+                    <p className="mb-2 text-[11px] uppercase tracking-[0.14em] text-fg-faint">Purchases</p>
                     <PurchaseTimeline events={build.itemEvents} durationSec={match.durationSec} patch={match.patch} latestVersion={latestVersion} />
                   </div>
                 )}
@@ -416,7 +414,7 @@ export function MatchHistoryRow({
             <MatchupTab matchup={matchup} puuid={puuid} patch={match.patch} latestVersion={latestVersion} />
           )}
         </div>
-      )}
-    </div>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
