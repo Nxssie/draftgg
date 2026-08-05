@@ -1,11 +1,17 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import type { MouseEvent } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { TierBadge, TIER_COLORS } from "../components/TierBadge";
-import { ArrowClockwiseIcon, CollapseIcon, ExpandIcon } from "../components/icons";
-import { MatchHistoryRow, QUEUE_FILTER_OPTIONS, type MatchHistoryMatch, type QueueFilter } from "../components/MatchHistoryRow";
-import { useDdragonVersion } from "../components/RiotIcons";
+import { TierBadge, TIER_COLORS } from "@/components/TierBadge";
+import { ArrowClockwiseIcon, CollapseIcon, ExpandIcon } from "@/components/icons";
+import { MatchHistoryRow, QUEUE_FILTER_OPTIONS, type MatchHistoryMatch, type QueueFilter } from "@/components/MatchHistoryRow";
+import { useDdragonVersion } from "@/components/RiotIcons";
 import { formatRelative } from "@/lib/format";
+import { EmptyState } from "@/components/EmptyState";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 
 type HistoryPoint = {
   snapshotAt: number;
@@ -201,7 +207,7 @@ function LpChart({ points, days, now }: { points: HistoryPoint[]; days: Days; no
             boxShadow: "0 8px 24px rgba(0,0,0,0.45)",
           }}
         >
-          <p className="text-[10px] font-mono uppercase tracking-wide leading-none" style={{ color: "rgba(190,197,204,0.4)" }}>
+          <p className="text-[10px] font-mono uppercase tracking-wide leading-none text-fg-label">
             {fmtDate(hoverPoint.snapshotAt)}
           </p>
           <div className="flex items-baseline gap-2 mt-2">
@@ -212,7 +218,7 @@ function LpChart({ points, days, now }: { points: HistoryPoint[]; days: Days; no
               {hoverPoint.leaguePoints} LP
             </span>
           </div>
-          <p className="text-[11px] font-mono leading-none mt-1.5" style={{ color: "rgba(190,197,204,0.4)" }}>
+          <p className="text-[11px] font-mono leading-none mt-1.5 text-fg-label">
             {hoverPoint.wins}W – {hoverPoint.losses}L
           </p>
         </div>
@@ -315,7 +321,7 @@ function WinLossChart({ results, days, now }: { results: RankedResult[]; days: D
             boxShadow: "0 8px 24px rgba(0,0,0,0.45)",
           }}
         >
-          <p className="text-[10px] font-mono uppercase tracking-wide leading-none" style={{ color: "rgba(190,197,204,0.4)" }}>
+          <p className="text-[10px] font-mono uppercase tracking-wide leading-none text-fg-label">
             {fmtDate(hoverMatch.playedAt)}
           </p>
           <div className="flex items-baseline gap-2 mt-2">
@@ -327,12 +333,26 @@ function WinLossChart({ results, days, now }: { results: RankedResult[]; days: D
               {Math.round(rollingWinrate[hover])}%
             </span>
           </div>
-          <p className="text-[11px] font-mono leading-none mt-1.5" style={{ color: "rgba(190,197,204,0.4)" }}>
+          <p className="text-[11px] font-mono leading-none mt-1.5 text-fg-label">
             last {Math.min(ROLL_WINDOW, hover + 1)} games
           </p>
         </div>
       )}
     </div>
+  );
+}
+
+function ExpandButton({ expanded, onClick }: { expanded: boolean; onClick: () => void }) {
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      onClick={onClick}
+      title={expanded ? "Collapse" : "Expand"}
+      className="size-8 rounded-lg border-line-strong text-fg-muted shrink-0"
+    >
+      {expanded ? <CollapseIcon className="w-4 h-4" /> : <ExpandIcon className="w-4 h-4" />}
+    </Button>
   );
 }
 
@@ -483,10 +503,10 @@ export function PlayerDetailPage() {
   if (loading) {
     return (
       <div className="space-y-6">
-        <div className="h-4 w-16 rounded animate-pulse" style={{ background: "rgba(255,255,255,0.04)" }} />
-        <div className="h-24 rounded-2xl animate-pulse" style={{ background: "rgba(255,255,255,0.02)" }} />
-        <div className="h-64 rounded-2xl animate-pulse" style={{ background: "rgba(255,255,255,0.02)" }} />
-        <div className="h-48 rounded-2xl animate-pulse" style={{ background: "rgba(255,255,255,0.02)" }} />
+        <Skeleton className="h-4 w-16 rounded bg-white/[0.04]" />
+        <Skeleton className="h-24 rounded-2xl bg-surface" />
+        <Skeleton className="h-64 rounded-2xl bg-surface" />
+        <Skeleton className="h-48 rounded-2xl bg-surface" />
       </div>
     );
   }
@@ -494,45 +514,41 @@ export function PlayerDetailPage() {
   if (!data) {
     return (
       <div className="space-y-6">
-        <Link to="/ranked" className="text-[12px]" style={{ color: "rgba(190,197,204,0.3)" }}>
+        <Link to="/ranked" className="text-meta text-fg-subtle">
           ← Ranked
         </Link>
-        <div className="rounded-2xl p-10 text-center border"
-          style={{ background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.055)" }}>
-          <p className="text-[13px]" style={{ color: "rgba(190,197,204,0.3)" }}>
-            Player not found.
-          </p>
-        </div>
+        <EmptyState>Player not found.</EmptyState>
       </div>
     );
   }
 
   return (
     <div className="space-y-8">
-      <Link to="/ranked" className="text-[12px] transition-colors" style={{ color: "rgba(190,197,204,0.3)" }}>
+      <Link to="/ranked" className="text-meta text-fg-subtle transition-colors">
         ← Ranked
       </Link>
 
       {/* Header */}
-      <div className="border-b pb-6" style={{ borderColor: "rgba(255,255,255,0.055)" }}>
+      <div className="border-b border-line pb-6">
         <div className="flex items-center gap-4">
-          {data.account.profileIconId && ddragonVersion ? (
-            <img
-              src={`https://ddragon.leagueoflegends.com/cdn/${ddragonVersion}/img/profileicon/${data.account.profileIconId}.png`}
-              alt={data.account.gameName} className="w-12 h-12 rounded-full shrink-0"
-              style={{ outline: "1px solid rgba(213,185,204,0.2)" }} />
-          ) : (
-            <div className="w-12 h-12 rounded-full flex items-center justify-center text-lg font-medium border shrink-0"
-              style={{ background: "rgba(213,185,204,0.1)", borderColor: "rgba(213,185,204,0.2)", color: "#d5b9cc" }}>
+          <Avatar className="size-12 after:hidden">
+            {data.account.profileIconId && ddragonVersion && (
+              <AvatarImage
+                src={`https://ddragon.leagueoflegends.com/cdn/${ddragonVersion}/img/profileicon/${data.account.profileIconId}.png`}
+                alt={data.account.gameName}
+                style={{ outline: "1px solid rgba(213,185,204,0.2)" }}
+              />
+            )}
+            <AvatarFallback className="border border-primary-line bg-primary-tint text-lg font-medium text-primary">
               {data.account.gameName.charAt(0).toUpperCase()}
-            </div>
-          )}
+            </AvatarFallback>
+          </Avatar>
           <div className="min-w-0">
-            <h1 className="text-2xl xl:text-3xl font-semibold tracking-tight truncate" style={{ color: "#d2d5d8" }}>
+            <h1 className="text-2xl xl:text-3xl font-semibold tracking-tight truncate text-foreground">
               {data.account.gameName}
-              <span style={{ color: "rgba(210,213,216,0.3)" }}>#{data.account.tagLine}</span>
+              <span className="text-[rgba(210,213,216,0.3)]">#{data.account.tagLine}</span>
             </h1>
-            <p className="text-[12px] mt-0.5 truncate" style={{ color: "rgba(190,197,204,0.35)" }}>
+            <p className="mt-0.5 truncate text-meta text-fg-muted">
               {data.account.platform.toUpperCase()}
               {data.account.lastSyncAt && (
                 <>{" · Synced "}{formatRelative(data.account.lastSyncAt)}</>
@@ -543,14 +559,12 @@ export function PlayerDetailPage() {
             {data.standing ? (
               <>
                 <TierBadge tier={data.standing.tier} division={data.standing.rank} leaguePoints={data.standing.leaguePoints} />
-                <p className="text-[11px] font-mono" style={{ color: "rgba(190,197,204,0.35)" }}>
+                <p className="text-[11px] font-mono text-fg-muted">
                   {data.standing.wins}W – {data.standing.losses}L
                 </p>
               </>
             ) : (
-              <p className="text-[12px]" style={{ color: "rgba(190,197,204,0.3)" }}>
-                Not placed in {queueLabel || data.queue}
-              </p>
+              <p className="text-meta text-fg-subtle">Not placed in {queueLabel || data.queue}</p>
             )}
           </div>
         </div>
@@ -558,43 +572,42 @@ export function PlayerDetailPage() {
         {/* Queue filter + manual sync */}
         {data.queues.length > 0 && (
           <div className="flex items-center justify-between gap-4 mt-5">
-            <div className="flex items-center gap-2">
-              {data.queues.map((q) => {
-                const active = q.id === data.queue;
-                return (
-                  <button
-                    key={q.id}
-                    onClick={() => { setQueue(q.id); setSearchParams({ queue: q.id }); }}
-                    className="text-[13px] px-4 py-2 rounded-lg border transition-all"
-                    style={
-                      active
-                        ? { background: "rgba(213,185,204,0.08)", borderColor: "rgba(213,185,204,0.2)", color: "#d5b9cc" }
-                        : { background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.08)", color: "rgba(190,197,204,0.35)" }
-                    }
-                  >
-                    {q.label}
-                  </button>
-                );
-              })}
-            </div>
-            <button
-              onClick={handleForceUpdate}
-              disabled={syncing || waitSec > 0}
-              title={
-                waitSec > 0
-                  ? "Manual sync is rate-limited to once per 5 minutes"
-                  : "Fetch the latest matches and rank from Riot now"
-              }
-              className="flex items-center gap-2 text-[12px] px-3.5 py-2 rounded-lg border transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-              style={
-                syncing
-                  ? { background: "rgba(213,185,204,0.08)", borderColor: "rgba(213,185,204,0.2)", color: "#d5b9cc" }
-                  : { background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.08)", color: "rgba(190,197,204,0.45)" }
-              }
+            <ToggleGroup
+              value={[data.queue]}
+              onValueChange={(v) => {
+                if (!v[0]) return;
+                setQueue(v[0]);
+                setSearchParams({ queue: v[0] });
+              }}
             >
-              <ArrowClockwiseIcon className={`w-4 h-4 ${syncing ? "animate-spin" : ""}`} />
-              {syncing ? "Syncing…" : waitSec > 0 ? `Sync in ${fmtWait(waitSec)}` : "Sync now"}
-            </button>
+              {data.queues.map((q) => (
+                <ToggleGroupItem key={q.id} value={q.id}>
+                  {q.label}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant={syncing ? "default" : "muted"}
+                    size="sm"
+                    onClick={handleForceUpdate}
+                    disabled={syncing || waitSec > 0}
+                    className={syncing ? undefined : "text-[rgba(190,197,204,0.45)]"}
+                  />
+                }
+              >
+                <ArrowClockwiseIcon className={`w-4 h-4 ${syncing ? "animate-spin" : ""}`} />
+                {syncing ? "Syncing…" : waitSec > 0 ? `Sync in ${fmtWait(waitSec)}` : "Sync now"}
+              </TooltipTrigger>
+              <TooltipContent>
+                {waitSec > 0
+                  ? "Manual sync is rate-limited to once per 5 minutes"
+                  : "Fetch the latest matches and rank from Riot now"}
+              </TooltipContent>
+            </Tooltip>
           </div>
         )}
       </div>
@@ -602,58 +615,38 @@ export function PlayerDetailPage() {
       {/* LP + win-rate evolution — one shared time-range selector for both cards */}
       <div className="space-y-4">
         <div className="flex items-center justify-between gap-4">
-          <p className="text-[10px] uppercase tracking-[0.18em]" style={{ color: "rgba(190,197,204,0.28)" }}>
-            Performance Evolution
-          </p>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <p className="eyebrow">Performance Evolution</p>
+          <ToggleGroup value={[String(days)]} onValueChange={(v) => v[0] && setDays(Number(v[0]) as Days)} size="sm">
             {DAY_OPTIONS.map((d) => (
-              <button
-                key={d}
-                onClick={() => setDays(d)}
-                className="text-[12px] px-3 py-1.5 rounded-lg border font-mono transition-all"
-                style={
-                  days === d
-                    ? { background: "rgba(213,185,204,0.08)", borderColor: "rgba(213,185,204,0.2)", color: "#d5b9cc" }
-                    : { background: "transparent", borderColor: "rgba(255,255,255,0.06)", color: "rgba(190,197,204,0.35)" }
-                }
-              >
+              <ToggleGroupItem key={d} value={String(d)} className="rounded-lg bg-transparent border-white/[0.06] font-mono">
                 {d}d
-              </button>
+              </ToggleGroupItem>
             ))}
-          </div>
+          </ToggleGroup>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
           {/* LP evolution */}
-          <div className={`rounded-2xl border p-5 ${expandedChart === "ladder" ? "lg:col-span-2" : ""}`}
-            style={{ background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.055)" }}>
+          <div className={`rounded-2xl border border-line bg-surface p-5 ${expandedChart === "ladder" ? "lg:col-span-2" : ""}`}>
             <div className="flex items-center justify-between gap-4 mb-4">
               <div>
-                <p className="text-[10px] uppercase tracking-[0.18em]" style={{ color: "rgba(190,197,204,0.28)" }}>
-                  Ladder Evolution
-                </p>
-                <p className="text-[11px] mt-1" style={{ color: "rgba(190,197,204,0.3)" }}>
+                <p className="eyebrow">Ladder Evolution</p>
+                <p className="mt-1 text-label text-fg-subtle">
                   {queueLabel || data.queue} · tier/division position over time — LP pace is the slope inside each division
                 </p>
               </div>
-              <button
+              <ExpandButton
+                expanded={expandedChart === "ladder"}
                 onClick={() => setExpandedChart(expandedChart === "ladder" ? null : "ladder")}
-                title={expandedChart === "ladder" ? "Collapse" : "Expand"}
-                className="w-8 h-8 rounded-lg border flex items-center justify-center transition-all shrink-0"
-                style={{ background: "transparent", borderColor: "rgba(255,255,255,0.06)", color: "rgba(190,197,204,0.35)" }}
-              >
-                {expandedChart === "ladder" ? <CollapseIcon className="w-4 h-4" /> : <ExpandIcon className="w-4 h-4" />}
-              </button>
+              />
             </div>
 
             {points.length >= 2 ? (
               <LpChart points={points} days={days} now={now} />
             ) : (
               <div className="h-[220px] flex flex-col items-center justify-center text-center">
-                <p className="text-[12px]" style={{ color: "rgba(190,197,204,0.35)" }}>
-                  Not enough history yet
-                </p>
-                <p className="text-[11px] mt-1 max-w-sm" style={{ color: "rgba(190,197,204,0.25)" }}>
+                <p className="text-meta text-fg-muted">Not enough history yet</p>
+                <p className="mt-1 max-w-sm text-label text-fg-ghost">
                   LP snapshots are recorded daily — check back after a few days of games.
                 </p>
               </div>
@@ -661,35 +654,26 @@ export function PlayerDetailPage() {
           </div>
 
           {/* Win rate evolution */}
-          <div className={`rounded-2xl border p-5 ${expandedChart === "winrate" ? "lg:col-span-2" : ""}`}
-            style={{ background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.055)" }}>
+          <div className={`rounded-2xl border border-line bg-surface p-5 ${expandedChart === "winrate" ? "lg:col-span-2" : ""}`}>
             <div className="flex items-center justify-between gap-4 mb-4">
               <div>
-                <p className="text-[10px] uppercase tracking-[0.18em]" style={{ color: "rgba(190,197,204,0.28)" }}>
-                  Win Rate
-                </p>
-                <p className="text-[11px] mt-1" style={{ color: "rgba(190,197,204,0.3)" }}>
+                <p className="eyebrow">Win Rate</p>
+                <p className="mt-1 text-label text-fg-subtle">
                   {queueLabel || data.queue} · per-match result over time, line is rolling winrate over the last {ROLL_WINDOW}
                 </p>
               </div>
-              <button
+              <ExpandButton
+                expanded={expandedChart === "winrate"}
                 onClick={() => setExpandedChart(expandedChart === "winrate" ? null : "winrate")}
-                title={expandedChart === "winrate" ? "Collapse" : "Expand"}
-                className="w-8 h-8 rounded-lg border flex items-center justify-center transition-all shrink-0"
-                style={{ background: "transparent", borderColor: "rgba(255,255,255,0.06)", color: "rgba(190,197,204,0.35)" }}
-              >
-                {expandedChart === "winrate" ? <CollapseIcon className="w-4 h-4" /> : <ExpandIcon className="w-4 h-4" />}
-              </button>
+              />
             </div>
 
             {rankedResults.length >= 2 ? (
               <WinLossChart results={rankedResults} days={days} now={now} />
             ) : (
               <div className="h-[170px] flex flex-col items-center justify-center text-center">
-                <p className="text-[12px]" style={{ color: "rgba(190,197,204,0.35)" }}>
-                  Not enough history yet
-                </p>
-                <p className="text-[11px] mt-1 max-w-sm" style={{ color: "rgba(190,197,204,0.25)" }}>
+                <p className="text-meta text-fg-muted">Not enough history yet</p>
+                <p className="mt-1 max-w-sm text-label text-fg-ghost">
                   Matches are recorded on each sync — check back after a few games in this queue.
                 </p>
               </div>
@@ -701,42 +685,39 @@ export function PlayerDetailPage() {
       {/* Match history */}
       <div>
         <div className="flex items-center justify-between mb-3">
-          <p className="text-[10px] uppercase tracking-[0.18em]" style={{ color: "rgba(190,197,204,0.28)" }}>
-            Match History
-          </p>
-          <div className="flex items-center gap-1.5">
+          <p className="eyebrow">Match History</p>
+          <ToggleGroup
+            value={[String(matchQueueFilter)]}
+            onValueChange={(v) => {
+              const next = v[0];
+              if (next) setMatchQueueFilter(next === "all" ? "all" : (Number(next) as QueueFilter));
+            }}
+            size="sm"
+          >
             {QUEUE_FILTER_OPTIONS.map((opt) => (
-              <button
+              <ToggleGroupItem
                 key={opt.id}
-                onClick={() => setMatchQueueFilter(opt.id)}
-                className="text-[12px] px-3 py-1.5 rounded-lg border transition-all"
-                style={
-                  matchQueueFilter === opt.id
-                    ? { background: "rgba(213,185,204,0.08)", borderColor: "rgba(213,185,204,0.2)", color: "#d5b9cc" }
-                    : { background: "transparent", borderColor: "rgba(255,255,255,0.06)", color: "rgba(190,197,204,0.35)" }
-                }
+                value={String(opt.id)}
+                className="rounded-lg bg-transparent border-white/[0.06]"
               >
                 {opt.label}
-              </button>
+              </ToggleGroupItem>
             ))}
-          </div>
+          </ToggleGroup>
         </div>
 
         {matchesLoading ? (
           <div className="space-y-2">
             {[0, 1, 2].map((i) => (
-              <div key={i} className="h-16 rounded-2xl animate-pulse" style={{ background: "rgba(255,255,255,0.02)" }} />
+              <Skeleton key={i} className="h-16 rounded-2xl bg-surface" />
             ))}
           </div>
         ) : matches.length === 0 ? (
-          <div className="rounded-2xl p-8 text-center border"
-            style={{ background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.055)" }}>
-            <p className="text-[13px]" style={{ color: "rgba(190,197,204,0.3)" }}>
-              {matchQueueFilter === "all"
-                ? "No matches synced yet — they appear after the next account sync."
-                : "No matches in this queue yet."}
-            </p>
-          </div>
+          <EmptyState className="p-8">
+            {matchQueueFilter === "all"
+              ? "No matches synced yet — they appear after the next account sync."
+              : "No matches in this queue yet."}
+          </EmptyState>
         ) : (
           <div className="space-y-2 max-h-[560px] overflow-y-auto pr-1">
             {matches.map((m) => (
@@ -753,14 +734,15 @@ export function PlayerDetailPage() {
 
         {matchesHasMore && (
           <div className="flex justify-center pt-3">
-            <button
+            <Button
+              variant="muted"
+              size="xs"
+              className="px-4 py-2 text-[rgba(190,197,204,0.5)]"
               onClick={loadMoreMatches}
               disabled={loadingMoreMatches}
-              className="text-[12px] px-4 py-2 rounded-lg border transition-all disabled:opacity-40"
-              style={{ background: "rgba(255,255,255,0.02)", borderColor: "rgba(255,255,255,0.08)", color: "rgba(190,197,204,0.5)" }}
             >
               {loadingMoreMatches ? "Loading…" : "Load more"}
-            </button>
+            </Button>
           </div>
         )}
       </div>
