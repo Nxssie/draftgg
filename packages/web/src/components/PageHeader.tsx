@@ -18,7 +18,7 @@ export function PageHeader({
   className?: string;
 }) {
   return (
-    <div className={cn("flex items-end justify-between border-b border-line pb-6", className)}>
+    <div className={cn("flex flex-wrap items-end justify-between gap-y-4 border-b border-line pb-6", className)}>
       <div>
         {back && (
           <Link to={back.to} className="text-meta text-fg-subtle transition-colors">

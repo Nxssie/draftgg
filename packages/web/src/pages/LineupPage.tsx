@@ -451,11 +451,11 @@ export function LineupPage() {
           </>
         }
         action={
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             {/* Matchday selector */}
             {matchdays.length > 1 && (
               <Select value={matchdayId} onValueChange={(v) => v && navigate(`/leagues/${leagueId}/lineup/${v}`)}>
-                <SelectTrigger className="rounded-xl text-meta text-text-2">
+                <SelectTrigger className="max-w-[220px] rounded-xl text-meta text-text-2">
                   <SelectValue>
                     {(value: string) => {
                       const md = matchdays.find((m) => m.id === value);

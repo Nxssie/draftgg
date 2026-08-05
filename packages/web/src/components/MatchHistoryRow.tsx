@@ -157,11 +157,11 @@ export function RatingBadge({ rating }: { rating: number | null }) {
           : ["#d5b9cc", "rgba(213,185,204,0.1)", "rgba(213,185,204,0.25)"];
 
   return (
-    <div className="shrink-0 rounded-lg border px-2.5 py-1 text-center" style={{ background, borderColor }}>
+    <div className="shrink-0 rounded-lg border px-1.5 py-1 text-center sm:px-2.5" style={{ background, borderColor }}>
       <p className="text-ui font-mono font-semibold leading-none" style={{ color }}>
         {rating.toFixed(2)}
       </p>
-      <p className="mt-0.5 text-[9px] uppercase tracking-wide text-fg-subtle">Rating</p>
+      <p className="mt-0.5 hidden text-[9px] uppercase tracking-wide text-fg-subtle sm:block">Rating</p>
     </div>
   );
 }
@@ -328,7 +328,7 @@ export function MatchHistoryRow({
       <CollapsibleTrigger className="group flex w-full items-center gap-4 px-5 py-3 text-left">
         <ChampionIcon championName={match.championName} patch={match.patch} win={match.win} latestVersion={latestVersion} />
         <div className="flex-1 min-w-0">
-          <p className="text-[14px] truncate text-foreground">
+          <p className="overflow-hidden text-[14px] text-foreground">
             {match.championName}
             {match.role && (
               <span className="ml-2 text-[11px] uppercase tracking-wide text-fg-subtle">
@@ -336,7 +336,7 @@ export function MatchHistoryRow({
               </span>
             )}
           </p>
-          <p className="text-label text-fg-subtle">
+          <p className="truncate text-label text-fg-subtle">
             {QUEUE_LABELS[match.queueId] ?? `Queue ${match.queueId}`} · {formatMatchDuration(match.durationSec)} · patch{" "}
             {match.patch.split(".").slice(0, 2).join(".")}
           </p>
