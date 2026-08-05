@@ -95,6 +95,11 @@ const server = serve({
   fetch: app.fetch,
   port: PORT,
   hostname: "0.0.0.0",
+  // Bun's default is 10s. The live player-lookup route makes several
+  // sequential, rate-limited Riot calls (1.5s apart) and can legitimately
+  // take ~15-20s to respond — past the default, Bun itself resets the
+  // connection before a byte is sent, surfacing upstream as a 502.
+  idleTimeout: 30,
 });
 
 console.log(`⚔️  DraftGG server running on http://localhost:${PORT}`);
