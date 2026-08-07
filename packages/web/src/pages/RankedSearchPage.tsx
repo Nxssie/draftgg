@@ -4,7 +4,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { TierBadge } from "@/components/TierBadge";
 import { ChampionIcon, useDdragonVersion } from "@/components/RiotIcons";
 import { RatingBadge, type MatchHistoryMatch } from "@/components/MatchHistoryRow";
-import { LiveGamePanel, type LiveGame } from "@/components/LiveGamePanel";
+import { LiveGamePanel, type LiveGame, type LastMatchStats } from "@/components/LiveGamePanel";
 import { formatRelative } from "@/lib/format";
 import { PLATFORMS } from "@/lib/riot";
 import { Button } from "@/components/ui/button";
@@ -69,6 +69,7 @@ export function RankedSearchPage() {
   const [matchesLoading, setMatchesLoading] = useState(false);
   const [matchesError, setMatchesError] = useState<string | null>(null);
   const [liveGame, setLiveGame] = useState<LiveGame | null>(null);
+  const [liveLastStats, setLiveLastStats] = useState<Record<string, LastMatchStats> | null>(null);
   const [liveGameLoading, setLiveGameLoading] = useState(false);
   const ddragonVersion = useDdragonVersion();
 
@@ -78,12 +79,14 @@ export function RankedSearchPage() {
   const loadLiveGame = (puuid: string, plat: string) => {
     setLiveGameLoading(true);
     setLiveGame(null);
+    setLiveLastStats(null);
     const params = new URLSearchParams({ platform: plat, puuid });
     fetch(`/api/lookup/lol/live-game?${params}`)
       .then(async (r) => {
         const data = await r.json().catch(() => ({}));
         if (!r.ok) return;
         setLiveGame(data.liveGame ?? null);
+        setLiveLastStats(data.lastStats ?? null);
       })
       .catch(() => {})
       .finally(() => setLiveGameLoading(false));
@@ -216,7 +219,7 @@ export function RankedSearchPage() {
             </div>
           </div>
 
-          {liveGame && <LiveGamePanel liveGame={liveGame} ddragonVersion={ddragonVersion} />}
+          {liveGame && <LiveGamePanel liveGame={liveGame} lastStats={liveLastStats} ddragonVersion={ddragonVersion} />}
           {liveGameLoading && (
             <Skeleton className="h-24 rounded-2xl bg-surface" />
           )}

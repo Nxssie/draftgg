@@ -4,7 +4,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { TierBadge, TIER_COLORS } from "@/components/TierBadge";
 import { ArrowClockwiseIcon, CollapseIcon, ExpandIcon } from "@/components/icons";
 import { MatchHistoryRow, QUEUE_FILTER_OPTIONS, type MatchHistoryMatch, type QueueFilter } from "@/components/MatchHistoryRow";
-import { LiveGamePanel, type LiveGame, type RankedStanding } from "@/components/LiveGamePanel";
+import { LiveGamePanel, type LiveGame, type LastMatchStats } from "@/components/LiveGamePanel";
 import { useDdragonVersion } from "@/components/RiotIcons";
 import { formatRelative } from "@/lib/format";
 import { EmptyState } from "@/components/EmptyState";
@@ -374,7 +374,7 @@ export function PlayerDetailPage() {
   // Live game state — polled every 30s (the server caches for 30s, so an
   // idle player costs one Riot call per interval, not more).
   const [liveGame, setLiveGame] = useState<LiveGame | null>(null);
-  const [liveRanks, setLiveRanks] = useState<Record<string, RankedStanding[]> | null>(null);
+  const [liveLastStats, setLiveLastStats] = useState<Record<string, LastMatchStats> | null>(null);
   const [liveQueueLabel, setLiveQueueLabel] = useState<string | null>(null);
   // Which chart (if any) the user has expanded to full width; the other
   // stays at its default half-width and simply wraps to the next row.
@@ -432,7 +432,7 @@ export function PlayerDetailPage() {
         .then((d) => {
           if (cancelled) return;
           setLiveGame(d.liveGame ?? null);
-          setLiveRanks(d.knownRanks ?? null);
+          setLiveLastStats(d.lastStats ?? null);
           setLiveQueueLabel(d.queueLabel ?? null);
         })
         .catch(() => {});
@@ -655,7 +655,7 @@ export function PlayerDetailPage() {
       {liveGame && (
         <LiveGamePanel
           liveGame={liveGame}
-          knownRanks={liveRanks}
+          lastStats={liveLastStats}
           queueLabel={liveQueueLabel}
           ddragonVersion={ddragonVersion}
         />

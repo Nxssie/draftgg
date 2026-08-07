@@ -29,6 +29,23 @@ export type RankedStanding = {
   losses: number;
 };
 
+// Last ranked match of a tracked participant — the stand-in for in-game
+// KDA/CS/gold, which Riot's public spectator API does not expose live.
+export type LastMatchStats = {
+  championId: number;
+  championName: string;
+  kills: number;
+  deaths: number;
+  assists: number;
+  cs: number;
+  goldEarned: number;
+  win: boolean;
+  playedAt: number;
+  queueId: number;
+  durationSec: number;
+  onChampion: boolean;
+};
+
 export type LiveGame = {
   gameId: string;
   platformId: string;
@@ -132,6 +149,57 @@ export function useDdragonData(version: string | null): DdragonData | null {  co
   return data;
 }
 
+// ── Live ranks (league-v4, one call per participant, cached 15 min on the
+// server) — fetched once per game, not per 30s poll, so the panel can label
+// all 10 players without stalling the live refresh. Module-level dedupe so a
+// remount or both pages showing the same game share one request. ──
+const liveRanksFetches = new Map<string, Promise<Record<string, RankedStanding[]>>>();
+
+function fetchLiveRanks(
+  gameId: string,
+  platformId: string,
+  puuids: string[],
+): Promise<Record<string, RankedStanding[]>> {
+  const key = `${gameId}:${platformId}:${puuids.slice().sort().join(",")}`;
+  const existing = liveRanksFetches.get(key);
+  if (existing) return existing;
+
+  const promise = fetch(
+    `/api/leaderboards/ranked/live-ranks?gameId=${encodeURIComponent(gameId)}&platform=${encodeURIComponent(
+      platformId.toLowerCase(),
+    )}&puuids=${encodeURIComponent(puuids.join(","))}`,
+  )
+    .then((r) => r.json())
+    .then((d) => (d.ranks ?? {}) as Record<string, RankedStanding[]>)
+    .catch(() => ({}));
+
+  liveRanksFetches.set(key, promise);
+  // Drop the entry after a minute so a later visit to the same game can
+  // refresh (the server cache already bounds the Riot cost).
+  promise.finally(() => setTimeout(() => liveRanksFetches.delete(key), 60_000));
+  return promise;
+}
+
+function useLiveRanks(
+  gameId: string | null,
+  platformId: string | null,
+  puuids: string[],
+): Record<string, RankedStanding[]> | null {
+  const [ranks, setRanks] = useState<Record<string, RankedStanding[]> | null>(null);
+  const key = puuids.slice().sort().join(",");
+  useEffect(() => {
+    if (!gameId || !platformId || key.length === 0) return;
+    let cancelled = false;
+    fetchLiveRanks(gameId, platformId, key.split(",")).then((r) => {
+      if (!cancelled) setRanks(r);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [gameId, platformId, key]);
+  return ranks;
+}
+
 // ── Live clock — recomputed from gameStartTime every second, so the panel
 // stays fresh without a refetch of the whole live game ──
 function useElapsedSec(gameStartTime: number): number {
@@ -217,11 +285,13 @@ function ChampionSquare({
 function ParticipantRow({
   p,
   knownRank,
+  lastStats,
   version,
   data,
 }: {
   p: LiveGameParticipant;
   knownRank: RankedStanding | undefined;
+  lastStats: LastMatchStats | undefined;
   version: string;
   data: DdragonData | null;
 }) {
@@ -231,6 +301,12 @@ function ParticipantRow({
 
   const spellIds = [p.spell1Id, p.spell2Id].filter((id) => id > 0);
   const keystoneId = p.perks?.perkIds?.[0];
+
+  // Label stands in for the live stats Riot does not expose; the tooltip
+  // says exactly where they come from so nobody reads them as in-game.
+  const statsTitle = lastStats
+    ? `${lastStats.win ? "Win" : "Loss"} · ${lastStats.onChampion ? `last ranked game on ${lastStats.championName}` : "last ranked game"} · ${new Date(lastStats.playedAt * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`
+    : undefined;
 
   return (
     <div className="flex items-center gap-2.5 min-w-0">
@@ -256,6 +332,25 @@ function ParticipantRow({
           {championName && <span className="text-[10px] truncate text-fg-subtle">{championName}</span>}
           <RankChip standing={knownRank} />
         </div>
+        {lastStats && (
+          <div
+            className="flex items-center gap-1.5 font-mono text-[10px] text-fg-subtle"
+            title={statsTitle}
+          >
+            <span style={{ color: lastStats.win ? "#86efac" : "#fca5a5" }}>
+              {lastStats.kills}
+              <span className="text-fg-glyph">/</span>
+              <span className="text-primary">{lastStats.deaths}</span>
+              <span className="text-fg-glyph">/</span>
+              {lastStats.assists}
+            </span>
+            <span className="text-fg-glyph">·</span>
+            <span>{lastStats.cs} cs</span>
+            <span className="text-fg-glyph">·</span>
+            <span>{(lastStats.goldEarned / 1000).toFixed(1)}k</span>
+            <span className="text-fg-ghost">· last ranked</span>
+          </div>
+        )}
       </div>
 
       <div className="flex items-center gap-1 shrink-0">
@@ -289,12 +384,12 @@ function ParticipantRow({
 
 export function LiveGamePanel({
   liveGame,
-  knownRanks,
+  lastStats,
   queueLabel,
   ddragonVersion,
 }: {
   liveGame: LiveGame;
-  knownRanks?: Record<string, RankedStanding[]> | null;
+  lastStats?: Record<string, LastMatchStats> | null;
   queueLabel?: string | null;
   ddragonVersion?: string | null;
 }) {
@@ -310,11 +405,14 @@ export function LiveGamePanel({
   const blueBans = liveGame.bannedChampions.filter((b) => b.teamId === 100);
   const redBans = liveGame.bannedChampions.filter((b) => b.teamId === 200);
 
+  const participantPuuids = liveGame.participants.map((p) => p.puuid).filter(Boolean);
+  const liveRanks = useLiveRanks("lol", liveGame.platformId, participantPuuids);
+
   const rankFor = (puuid: string): RankedStanding | undefined => {
-    const list = knownRanks?.[puuid];
+    const list = liveRanks?.[puuid];
     if (!list || list.length === 0) return undefined;
     // Prefer the standing for the queue this live game is in; fall back to
-    // the first (most recently synced) standing when unknown.
+    // the first entry when unknown.
     return list.find((s) => s.queueType === queueType) ?? list[0];
   };
 
@@ -337,7 +435,14 @@ export function LiveGamePanel({
       </div>
       <div className="space-y-1.5">
         {team.map((p) => (
-          <ParticipantRow key={p.puuid || `${p.teamId}-${p.summonerName}`} p={p} knownRank={rankFor(p.puuid)} version={version} data={data} />
+          <ParticipantRow
+            key={p.puuid || `${p.teamId}-${p.summonerName}`}
+            p={p}
+            knownRank={rankFor(p.puuid)}
+            lastStats={lastStats?.[p.puuid]}
+            version={version}
+            data={data}
+          />
         ))}
       </div>
     </div>
@@ -391,6 +496,10 @@ export function LiveGamePanel({
             </a>
           )}
         </div>
+        <p className="mt-2 text-[10px] text-fg-ghost">
+          Ranks are live (league-v4); KDA/CS/gold shown are from each tracked player's last ranked game — Riot's public
+          API does not expose in-game stats.
+        </p>
       </div>
     </div>
   );

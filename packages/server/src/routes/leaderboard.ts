@@ -1,11 +1,12 @@
 import { Hono } from "hono";
 import { db, schema } from "@draftgg/db";
-import { eq, and, desc, gte, inArray } from "drizzle-orm";
+import { eq, and, desc, gte } from "drizzle-orm";
 import { registry, type LiveGame, type RankedStanding } from "@draftgg/core";
-import { computePersonalMatchRating, type LolPersonalStats } from "@draftgg/game-lol";
+import { RiotApiError, computePersonalMatchRating, type LolPersonalStats } from "@draftgg/game-lol";
 import { enqueue } from "../lib/queue";
 import { forceUpdateRemainingSec, tryTriggerForceUpdate } from "../lib/force-update-limit";
 import { createTtlCache } from "../lib/lookup-rate-limit";
+import { fetchLastMatchStats } from "../lib/live-game";
 import { ensureItemEventsBackfilled, fetchMatchupData } from "../lib/match-detail";
 
 export const leaderboardRoutes = new Hono();
@@ -403,8 +404,10 @@ leaderboardRoutes.post("/api/leaderboards/ranked/players/:puuid/update", async (
 // ── GET /api/leaderboards/ranked/players/:puuid/live-game ──
 // The live game this tracked player is currently in, or `{ liveGame: null }`
 // when idle. Public, like the rest of this player's data. Participant ranks
-// are merged from the DB in one query (never per-participant league-v4 calls)
-// so the panel can label known players; unknown puuids simply get no badge.
+// are NOT included here — the panel fetches them from /live-ranks (league-v4,
+// cached 15 min) so the 30s live poll stays one cheap spectator call. What is
+// included is `lastStats`: each tracked participant's last ranked match as a
+// stand-in for the KDA/CS/gold Riot's public API does not expose live.
 leaderboardRoutes.get("/api/leaderboards/ranked/players/:puuid/live-game", async (c) => {
   const { puuid } = c.req.param();
   const gameId = c.req.query("gameId") ?? "lol";
@@ -435,34 +438,13 @@ leaderboardRoutes.get("/api/leaderboards/ranked/players/:puuid/live-game", async
     liveGameCache.set(cacheKey, liveGame);
   }
 
-  // One query for all 10 participants' standings — the web picks the badge
-  // for the queue the live game belongs to.
-  const knownRanks: Record<string, RankedStanding[]> = {};
-  if (liveGame) {
-    const puuids = liveGame.participants.map((p) => p.puuid);
-    if (puuids.length > 0) {
-      const standings = await db
-        .select({
-          puuid: schema.rankedStandings.puuid,
-          queueType: schema.rankedStandings.queueType,
-          tier: schema.rankedStandings.tier,
-          rank: schema.rankedStandings.rank,
-          leaguePoints: schema.rankedStandings.leaguePoints,
-          wins: schema.rankedStandings.wins,
-          losses: schema.rankedStandings.losses,
-        })
-        .from(schema.rankedStandings)
-        .where(
-          and(
-            eq(schema.rankedStandings.gameId, gameId),
-            inArray(schema.rankedStandings.puuid, puuids),
-          ),
-        );
-      for (const s of standings) {
-        (knownRanks[s.puuid] ??= []).push(s);
-      }
-    }
-  }
+  const lastStats = liveGame
+    ? await fetchLastMatchStats(
+        liveGame.participants.map((p) => p.puuid),
+        new Map(liveGame.participants.map((p) => [p.puuid, p.championId])),
+        Object.values(plugin.rankedQueueMatchIds ?? {}),
+      )
+    : {};
 
   // Map the game's queue id to a label when it's one of the ranked queues;
   // otherwise the panel shows the raw gameQueueConfigId (custom games etc.).
@@ -475,10 +457,72 @@ leaderboardRoutes.get("/api/leaderboards/ranked/players/:puuid/live-game", async
 
   return c.json({
     liveGame,
-    knownRanks,
+    lastStats,
     queue: queueType ?? null,
     queueLabel: queueLabel ?? null,
   });
+});
+
+// ── GET /api/leaderboards/ranked/live-ranks — ranks for live participants ──
+// Batch league-v4 standings for up to 10 puuids (one live game), cached 15
+// min per puuid. The live-game routes intentionally do NOT fetch these inline
+// (10 serialized calls would stall the 30s live poll and the "Live now"
+// widget); the panel loads them once per game instead. 404 = unranked player
+// or a bot — mapped to an empty list, never an error.
+const liveRanksCache = createTtlCache<RankedStanding[]>(15 * 60_000);
+
+leaderboardRoutes.get("/api/leaderboards/ranked/live-ranks", async (c) => {
+  const gameId = c.req.query("gameId") ?? "lol";
+  const platform = c.req.query("platform") ?? "";
+  const puuids = [
+    ...new Set(
+      (c.req.query("puuids") ?? "")
+        .split(",")
+        .map((p) => p.trim())
+        .filter(Boolean),
+    ),
+  ].slice(0, 10);
+  if (puuids.length === 0) return c.json({ error: "puuids are required" }, 400);
+
+  let plugin;
+  try {
+    plugin = registry.getPlugin(gameId);
+  } catch {
+    return c.json({ error: `Unknown game: ${gameId}` }, 404);
+  }
+
+  const provider = plugin.personalProvider;
+  if (!provider?.fetchRankedStandings) {
+    return c.json({ error: "Ranks are not available for this game" }, 503);
+  }
+  if (!provider.platforms.includes(platform)) {
+    return c.json({ error: `Unknown platform: ${platform}` }, 400);
+  }
+
+  const ranks: Record<string, RankedStanding[]> = {};
+  const missing: string[] = [];
+  for (const puuid of puuids) {
+    const cached = liveRanksCache.get(`${platform}:${puuid}`);
+    if (cached !== undefined) ranks[puuid] = cached;
+    else missing.push(puuid);
+  }
+
+  for (const puuid of missing) {
+    try {
+      const standings = await provider.fetchRankedStandings({ puuid, platform });
+      liveRanksCache.set(`${platform}:${puuid}`, standings);
+      ranks[puuid] = standings;
+    } catch (err) {
+      if (err instanceof RiotApiError && err.status === 404) {
+        liveRanksCache.set(`${platform}:${puuid}`, []);
+        ranks[puuid] = [];
+      } else {
+        throw err;
+      }
+    }
+  }
+
+  return c.json({ ranks });
 });
 
 // ── GET /api/leaderboard/:leagueId ── leaderboard ─────────
