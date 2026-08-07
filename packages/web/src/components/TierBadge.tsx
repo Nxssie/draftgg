@@ -93,18 +93,17 @@ export function TierBadge({ tier, division, leaguePoints }: { tier: string; divi
   }
 
   return (
-    <div className="relative group shrink-0 flex flex-col items-center gap-1">
+    <div className="shrink-0 flex flex-col items-center gap-0.5">
       <EmblemIcon tier={tier} onError={handleBroken} />
+      {/* The in-image division text is unreadable at this size, and a
+       * hover-only repeat is unreachable on touch — always show it as text
+       * instead, like the broken-image fallback above already does. */}
+      <p className="text-[10px] font-semibold leading-none" style={{ color }}>
+        {tier} {division}
+      </p>
       <p className="text-[10px] font-mono leading-none text-fg-label">
         {leaguePoints} LP
       </p>
-      {/* The in-image division text is unreadable at this size; repeat it on hover */}
-      <div
-        className="absolute left-1/2 top-full mt-2 -translate-x-1/2 z-20 whitespace-nowrap rounded-md border px-2.5 py-1 text-[11px] font-semibold opacity-0 group-hover:opacity-100 pointer-events-none transition-opacity bg-background"
-        style={{ borderColor: `${color}40`, color, boxShadow: "0 8px 24px rgba(0,0,0,0.45)" }}
-      >
-        {tier} {division}
-      </div>
     </div>
   );
 }
