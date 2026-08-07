@@ -66,6 +66,11 @@ class TtlCache<T> {
 
 const LOOKUP_CACHE_TTL_MS = 60_000;
 
+/** A TTL cache with the given lifetime; callers choose the window. */
+export function createTtlCache<T>(ttlMs: number): TtlCache<T> {
+  return new TtlCache<T>(ttlMs);
+}
+
 export function createLookupCache<T>(): TtlCache<T> {
-  return new TtlCache<T>(LOOKUP_CACHE_TTL_MS);
+  return createTtlCache<T>(LOOKUP_CACHE_TTL_MS);
 }

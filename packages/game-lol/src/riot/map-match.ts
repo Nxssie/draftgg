@@ -1,6 +1,6 @@
 import { z } from "zod";
-import type { PersonalMatch, PersonalMatchup } from "@draftgg/core";
-import type { RiotMatchDto, RiotTimelineDto } from "./types";
+import type { LiveGame, PersonalMatch, PersonalMatchup } from "@draftgg/core";
+import type { RiotCurrentGameInfoDto, RiotMatchDto, RiotTimelineDto } from "./types";
 
 /**
  * Extra per-match stats kept in personal_matches.stats beyond the top-level
@@ -93,6 +93,62 @@ export function mapPersonalMatch(puuid: string, match: RiotMatchDto, timeline?: 
       })),
     },
     stats,
+  };
+}
+
+/**
+ * Best-effort lane for live-game participants. The spectator feed reports no
+ * role at all, but its participant array is consistently ordered per team as
+ * Top, Jungle, Mid, Bottom, Support — so position within the team is a usable
+ * (if not guaranteed) stand-in. Cosmetic: a wrong lane never blocks the view.
+ */
+const TEAM_ROLES = ["TOP", "JUNGLE", "MIDDLE", "BOTTOM", "SUPPORT"];
+
+/**
+ * Maps a spectator-v5 payload to a live game. `championName` is deliberately
+ * left empty — the feed only reports ids, and the web resolves names from
+ * Data Dragon (see web/src/components/LiveGamePanel.tsx) so this repo never
+ * ships a champion id→name table.
+ */
+export function mapLiveGame(game: RiotCurrentGameInfoDto): LiveGame {
+  // Role order per team is not in the feed; infer it from the participant
+  // order (see TEAM_ROLES above).
+  const nextRole = new Map<number, number>();
+  const roleFor = (teamId: number): string => {
+    const idx = nextRole.get(teamId) ?? 0;
+    nextRole.set(teamId, idx + 1);
+    return TEAM_ROLES[idx] ?? "";
+  };
+
+  return {
+    gameId: String(game.gameId),
+    platformId: game.platformId,
+    gameStartTime: game.gameStartTime,
+    gameLengthSec: game.gameLength,
+    gameQueueConfigId: game.gameQueueConfigId,
+    gameMode: game.gameMode,
+    mapId: game.mapId,
+    participants: game.participants.map((p) => ({
+      puuid: p.puuid,
+      gameName: p.riotIdGameName ?? "",
+      tagLine: p.riotIdTagline ?? "",
+      summonerName: p.summonerName ?? "",
+      profileIconId: p.profileIconId,
+      championId: p.championId,
+      championName: "",
+      teamId: p.teamId,
+      role: roleFor(p.teamId),
+      spell1Id: p.spell1Id,
+      spell2Id: p.spell2Id,
+      perks: p.perks ?? undefined,
+      isBot: p.bot ?? false,
+    })),
+    bannedChampions: (game.bannedChampions ?? []).map((b) => ({
+      championId: b.championId,
+      teamId: b.teamId,
+      pickTurn: b.pickTurn,
+    })),
+    observers: { encryptionKey: game.observers?.encryptionKey ?? "" },
   };
 }
 

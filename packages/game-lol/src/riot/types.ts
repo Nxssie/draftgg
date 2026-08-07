@@ -94,3 +94,40 @@ export interface RiotMatchDto {
     participants: RiotParticipantDto[];
   };
 }
+
+// ── Spectator v5 (active/live games) ────────────────────
+
+export interface RiotCurrentGameParticipantDto {
+  puuid: string;
+  summonerId: string;
+  riotIdGameName: string;
+  riotIdTagline: string;
+  summonerName: string;
+  profileIconId: number;
+  championId: number;
+  teamId: number;
+  spell1Id: number;
+  spell2Id: number;
+  perks: { perkIds: number[]; perkStyle: number; perkSubStyle: number };
+  bot: boolean;
+}
+
+export interface RiotCurrentGameBannedChampionDto {
+  championId: number;
+  teamId: number;
+  pickTurn: number;
+}
+
+export interface RiotCurrentGameInfoDto {
+  gameId: number;
+  gameStartTime: number; // epoch ms
+  gameLength: number; // seconds since start
+  gameType: string;
+  gameMode: string;
+  gameQueueConfigId: number;
+  mapId: number;
+  platformId: string;
+  participants: RiotCurrentGameParticipantDto[];
+  bannedChampions: RiotCurrentGameBannedChampionDto[];
+  observers: { encryptionKey: string };
+}

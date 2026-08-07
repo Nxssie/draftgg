@@ -1,5 +1,6 @@
 import {
   AccountNotFoundError,
+  type LiveGame,
   type PersonalMatch,
   type PersonalMatchProvider,
   type PersonalMatchup,
@@ -8,7 +9,7 @@ import {
   type ResolvedAccount,
 } from "@draftgg/core";
 import { RiotApiClient, RiotApiError, regionForPlatform, RIOT_PLATFORMS } from "./client";
-import { mapMatchup, mapPersonalMatch } from "./map-match";
+import { mapLiveGame, mapMatchup, mapPersonalMatch } from "./map-match";
 
 /** Solo queue / personal match data from the official Riot API. */
 export class RiotPersonalProvider implements PersonalMatchProvider {
@@ -104,5 +105,10 @@ export class RiotPersonalProvider implements PersonalMatchProvider {
     const region = regionForPlatform(input.platform);
     const match = await this.client.getMatch(region, input.matchId);
     return mapMatchup(match);
+  }
+
+  async fetchLiveGame(input: { puuid: string; platform: string }): Promise<LiveGame | null> {
+    const game = await this.client.getCurrentGame(input.platform, input.puuid);
+    return game ? mapLiveGame(game) : null;
   }
 }

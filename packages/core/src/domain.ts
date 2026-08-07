@@ -441,6 +441,13 @@ export interface PersonalMatchProvider {
    * output which is persisted per tracked account.
    */
   fetchMatchup?(input: { platform: string; matchId: string }): Promise<PersonalMatchup>;
+  /**
+   * The live game this player is currently in, or null when they are not in
+   * one (the spectator feed's 404 is the normal "idle" state, mapped to null
+   * by the provider). Optional: games without a spectator feed simply never
+   * advertise this capability.
+   */
+  fetchLiveGame?(input: { puuid: string; platform: string }): Promise<LiveGame | null>;
 }
 
 export interface PersonalMatchupParticipant {
@@ -462,4 +469,55 @@ export interface PersonalMatchup {
   matchId: string;
   durationSec: number;
   participants: PersonalMatchupParticipant[];
+}
+
+/** One player currently in a live game, from a spectator feed. */
+export interface LiveGameParticipant {
+  puuid: string;
+  /** Riot id (gameName), as the spectator feed reports it. */
+  gameName: string;
+  tagLine: string;
+  /** In-game display name; may differ from the Riot id. */
+  summonerName: string;
+  profileIconId: number | null;
+  championId: number;
+  /** Left empty on purpose: champion names are resolved client-side from Data Dragon (see LiveGamePanel). */
+  championName: string;
+  /** Riot's team id: 100 (blue) or 200 (red). */
+  teamId: number;
+  /** Best-effort lane/role inferred from the participant order; the feed does not provide it. */
+  role: string;
+  /** Summoner spell ids (summoner-v1). */
+  spell1Id: number;
+  spell2Id: number;
+  perks?: { perkIds: number[]; perkStyle: number; perkSubStyle: number };
+  isBot: boolean;
+}
+
+export interface BannedChampion {
+  championId: number;
+  teamId: number;
+  pickTurn: number;
+}
+
+/**
+ * A game in progress (spectator feed). `championName` is empty by design —
+ * the feed only reports ids and the web resolves names from Data Dragon, so
+ * this entity carries no io-heavy lookup. Nullable from the provider's
+ * perspective: "not in a game right now" is a normal state (Riot 404), not
+ * an error.
+ */
+export interface LiveGame {
+  gameId: string;
+  platformId: string;
+  /** Epoch milliseconds of game start, as the feed reports it. */
+  gameStartTime: number;
+  /** Seconds since game start; grows as the game plays. */
+  gameLengthSec: number;
+  gameQueueConfigId: number;
+  gameMode: string;
+  mapId: number;
+  participants: LiveGameParticipant[];
+  bannedChampions: BannedChampion[];
+  observers: { encryptionKey: string };
 }

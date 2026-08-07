@@ -1,4 +1,11 @@
-import type { RiotAccountDto, RiotLeagueEntryDto, RiotMatchDto, RiotSummonerDto, RiotTimelineDto } from "./types";
+import type {
+  RiotAccountDto,
+  RiotCurrentGameInfoDto,
+  RiotLeagueEntryDto,
+  RiotMatchDto,
+  RiotSummonerDto,
+  RiotTimelineDto,
+} from "./types";
 
 /** Platform routing id → regional routing id for account-v1 / match-v5. */
 const PLATFORM_TO_REGION: Record<string, string> = {
@@ -110,6 +117,25 @@ export class RiotApiClient {
 
   getMatchTimeline(region: string, matchId: string): Promise<RiotTimelineDto> {
     return this.request(region, `/lol/match/v5/matches/${matchId}/timeline`);
+  }
+
+  /**
+   * spectator-v5 is platform-routed and takes the puuid directly (the puuid
+   * *is* the encrypted summoner id), so no summoner-v4 round-trip is needed.
+   * Returns null on 404 — a player not in a game is the normal idle state,
+   * not an error callers should have to handle.
+   */
+  async getCurrentGame(platform: string, puuid: string): Promise<RiotCurrentGameInfoDto | null> {
+    const host = platform.toLowerCase();
+    try {
+      return await this.request(
+        host,
+        `/lol/spectator/v5/active-games/by-summoner/${puuid}`,
+      );
+    } catch (err) {
+      if (err instanceof RiotApiError && err.status === 404) return null;
+      throw err;
+    }
   }
 
   private async request<T>(host: string, path: string, retriesLeft = 1): Promise<T> {

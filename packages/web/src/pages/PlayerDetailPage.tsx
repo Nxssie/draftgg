@@ -4,6 +4,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { TierBadge, TIER_COLORS } from "@/components/TierBadge";
 import { ArrowClockwiseIcon, CollapseIcon, ExpandIcon } from "@/components/icons";
 import { MatchHistoryRow, QUEUE_FILTER_OPTIONS, type MatchHistoryMatch, type QueueFilter } from "@/components/MatchHistoryRow";
+import { LiveGamePanel, type LiveGame, type RankedStanding } from "@/components/LiveGamePanel";
 import { useDdragonVersion } from "@/components/RiotIcons";
 import { formatRelative } from "@/lib/format";
 import { EmptyState } from "@/components/EmptyState";
@@ -370,6 +371,11 @@ export function PlayerDetailPage() {
   const [matchesHasMore, setMatchesHasMore] = useState(false);
   const [loadingMoreMatches, setLoadingMoreMatches] = useState(false);
   const [matchQueueFilter, setMatchQueueFilter] = useState<QueueFilter>("all");
+  // Live game state — polled every 30s (the server caches for 30s, so an
+  // idle player costs one Riot call per interval, not more).
+  const [liveGame, setLiveGame] = useState<LiveGame | null>(null);
+  const [liveRanks, setLiveRanks] = useState<Record<string, RankedStanding[]> | null>(null);
+  const [liveQueueLabel, setLiveQueueLabel] = useState<string | null>(null);
   // Which chart (if any) the user has expanded to full width; the other
   // stays at its default half-width and simply wraps to the next row.
   const [expandedChart, setExpandedChart] = useState<"ladder" | "winrate" | null>(null);
@@ -413,6 +419,31 @@ export function PlayerDetailPage() {
       .finally(() => setMatchesLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [puuid, matchQueueFilter]);
+
+  // Live game poll: once on mount and every 30s while the page is open. The
+  // server-side 30s TTL cache means a fresh page + the poll never double-hit
+  // Riot for the same 30s window; unmounting stops the interval.
+  useEffect(() => {
+    if (!puuid) return;
+    let cancelled = false;
+    const check = () => {
+      fetch(`/api/leaderboards/ranked/players/${encodeURIComponent(puuid!)}/live-game`)
+        .then((r) => r.json())
+        .then((d) => {
+          if (cancelled) return;
+          setLiveGame(d.liveGame ?? null);
+          setLiveRanks(d.knownRanks ?? null);
+          setLiveQueueLabel(d.queueLabel ?? null);
+        })
+        .catch(() => {});
+    };
+    check();
+    const iv = setInterval(check, 30_000);
+    return () => {
+      cancelled = true;
+      clearInterval(iv);
+    };
+  }, [puuid]);
 
   function loadMoreMatches() {
     if (!puuid) return;
@@ -554,6 +585,15 @@ export function PlayerDetailPage() {
                 <>{" · Synced "}{formatRelative(data.account.lastSyncAt)}</>
               )}
             </p>
+            {liveGame && (
+              <p className="mt-1.5 inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-wider text-red-400">
+                <span className="relative flex size-1.5">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-500/60" />
+                  <span className="relative inline-flex size-1.5 rounded-full bg-red-500" />
+                </span>
+                Live now
+              </p>
+            )}
           </div>
           <div className="ml-auto flex flex-col items-end gap-1 shrink-0">
             {data.standing ? (
@@ -611,6 +651,15 @@ export function PlayerDetailPage() {
           </div>
         )}
       </div>
+
+      {liveGame && (
+        <LiveGamePanel
+          liveGame={liveGame}
+          knownRanks={liveRanks}
+          queueLabel={liveQueueLabel}
+          ddragonVersion={ddragonVersion}
+        />
+      )}
 
       {/* LP + win-rate evolution — one shared time-range selector for both cards */}
       <div className="space-y-4">

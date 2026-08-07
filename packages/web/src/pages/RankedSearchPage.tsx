@@ -4,6 +4,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { TierBadge } from "@/components/TierBadge";
 import { ChampionIcon, useDdragonVersion } from "@/components/RiotIcons";
 import { RatingBadge, type MatchHistoryMatch } from "@/components/MatchHistoryRow";
+import { LiveGamePanel, type LiveGame } from "@/components/LiveGamePanel";
 import { formatRelative } from "@/lib/format";
 import { PLATFORMS } from "@/lib/riot";
 import { Button } from "@/components/ui/button";
@@ -67,7 +68,26 @@ export function RankedSearchPage() {
   const [matches, setMatches] = useState<MatchHistoryMatch[]>([]);
   const [matchesLoading, setMatchesLoading] = useState(false);
   const [matchesError, setMatchesError] = useState<string | null>(null);
+  const [liveGame, setLiveGame] = useState<LiveGame | null>(null);
+  const [liveGameLoading, setLiveGameLoading] = useState(false);
   const ddragonVersion = useDdragonVersion();
+
+  // The live game for the resolved puuid, independent of the match list — a
+  // failure here (or simply "not in a game", which Riot reports as null)
+  // must never block the account + match history view.
+  const loadLiveGame = (puuid: string, plat: string) => {
+    setLiveGameLoading(true);
+    setLiveGame(null);
+    const params = new URLSearchParams({ platform: plat, puuid });
+    fetch(`/api/lookup/lol/live-game?${params}`)
+      .then(async (r) => {
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) return;
+        setLiveGame(data.liveGame ?? null);
+      })
+      .catch(() => {})
+      .finally(() => setLiveGameLoading(false));
+  };
 
   const loadMatches = (puuid: string, plat: string) => {
     setMatchesLoading(true);
@@ -105,6 +125,7 @@ export function RankedSearchPage() {
       }
       setAccount(data);
       loadMatches(data.puuid, platform);
+      loadLiveGame(data.puuid, platform);
     } catch {
       setError("Lookup failed");
     } finally {
@@ -162,8 +183,7 @@ export function RankedSearchPage() {
 
       {account && (
         <div className="space-y-6">
-          <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-surface p-5">
-            <Avatar className="size-12 after:hidden">
+          <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-line bg-surface p-5">            <Avatar className="size-12 after:hidden">
               {account.account.profileIconId && ddragonVersion && (
                 <AvatarImage
                   src={`https://ddragon.leagueoflegends.com/cdn/${ddragonVersion}/img/profileicon/${account.account.profileIconId}.png`}
@@ -195,6 +215,11 @@ export function RankedSearchPage() {
               )}
             </div>
           </div>
+
+          {liveGame && <LiveGamePanel liveGame={liveGame} ddragonVersion={ddragonVersion} />}
+          {liveGameLoading && (
+            <Skeleton className="h-24 rounded-2xl bg-surface" />
+          )}
 
           <div>
             <p className="eyebrow mb-3">Recent Matches</p>

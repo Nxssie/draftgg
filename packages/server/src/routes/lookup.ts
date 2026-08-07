@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { registry, AccountNotFoundError } from "@draftgg/core";
+import { registry, AccountNotFoundError, type LiveGame } from "@draftgg/core";
 import { RiotApiError, computePersonalMatchRating, type LolPersonalStats } from "@draftgg/game-lol";
 import { clientIp, tryLookup, createLookupCache } from "../lib/lookup-rate-limit";
 
@@ -46,6 +46,62 @@ type MatchHistoryMatch = {
   rating: number | null;
 };
 
+// ── GET /api/lookup/:gameId/live-game — live game for a resolved puuid ──
+// An arbitrary puuid (never persisted here), resolved from a prior account
+// lookup. Returns `{ liveGame: null }` when the player is not in a game —
+// the normal state, not a 404. Shares the account/matches routes' per-IP
+// bucket + 60s cache, so a reload doesn't double-spend the lookup budget.
+lookupRoutes.get("/api/lookup/:gameId/live-game", async (c) => {
+  const { gameId } = c.req.param();
+
+  let plugin;
+  try {
+    plugin = registry.getPlugin(gameId);
+  } catch {
+    return c.json({ error: `Unknown game: ${gameId}` }, 404);
+  }
+
+  const provider = plugin.personalProvider;
+  if (!provider?.fetchLiveGame) {
+    return c.json({ error: "Live game is not available for this game" }, 503);
+  }
+
+  const platform = c.req.query("platform") ?? "";
+  if (!provider.platforms.includes(platform)) {
+    return c.json({ error: `Unknown platform: ${platform}` }, 400);
+  }
+
+  const puuid = c.req.query("puuid") ?? "";
+  if (!puuid) return c.json({ error: "puuid is required" }, 400);
+
+  const cacheKey = `${gameId}:${platform}:${puuid}`;
+  const cached = liveGameCache.get(cacheKey);
+  if (cached !== undefined) return c.json({ liveGame: cached });
+
+  // One search action, same budget as the account/matches lookups.
+  const rate = tryLookup(clientIp(c));
+  if (!rate.ok) {
+    return c.json(
+      { error: "Too many lookups — try again in a few minutes", retryAfterSec: rate.retryAfterSec },
+      429,
+    );
+  }
+
+  let liveGame: LiveGame | null;
+  try {
+    liveGame = await provider.fetchLiveGame({ puuid, platform });
+  } catch (err) {
+    if (err instanceof RiotApiError && err.status === 429) {
+      return c.json({ error: "Riot API is busy, try again shortly" }, 503);
+    }
+    throw err;
+  }
+
+  liveGameCache.set(cacheKey, liveGame);
+  return c.json({ liveGame });
+});
+
+const liveGameCache = createLookupCache<LiveGame | null>();
 const accountCache = createLookupCache<AccountLookupResult>();
 const matchesCache = createLookupCache<MatchHistoryMatch[]>();
 
