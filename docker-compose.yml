@@ -117,6 +117,20 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  dozzle:
+    image: amir20/dozzle:latest
+    environment:
+      - DOZZLE_BASE=/logs
+      - DOZZLE_NO_ANALYTICS=true
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    # Internal only — proxied by web's nginx at /logs, gated by Cloudflare Access
+    expose:
+      - "8080"
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: "0.25"
+
   web:
     build:
       context: .
