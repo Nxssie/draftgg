@@ -105,6 +105,7 @@ export class BullMQAdapter implements QueuePort {
 
     worker.on("failed", (job, err) => {
       console.error(`❌ Job ${job?.name} (${job?.id}) failed:`, err.message);
+      if (err.cause) console.error("   cause:", err.cause);
     });
 
     worker.on("completed", (job) => {
