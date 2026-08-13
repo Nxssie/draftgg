@@ -1,9 +1,11 @@
 import { Hono } from "hono";
 import { serve } from "bun";
 import { checkHealth, closePool } from "@draftgg/db";
+import Redis from "ioredis";
 import { registry } from "@draftgg/core";
-import { lolPlugin } from "@draftgg/game-lol";
+import { lolPlugin, setLeaguepediaCircuitBreakerStore } from "@draftgg/game-lol";
 import { BullMQAdapter } from "./queue";
+import { RedisKvStore } from "./redis-kv-store";
 import { scheduleSyncJob } from "./jobs/schedule-sync";
 import { rosterSyncJob } from "./jobs/roster-sync";
 import { statsFetchJob } from "./jobs/stats-fetch";
@@ -27,6 +29,7 @@ const REDIS_URL = process.env.REDIS_URL || "redis://localhost:6379";
 
 // ── Register game plugins ────────────────────────────────
 registry.register(lolPlugin);
+setLeaguepediaCircuitBreakerStore(new RedisKvStore(new Redis(REDIS_URL)));
 
 // ── Queue adapter ────────────────────────────────────────
 const queue = new BullMQAdapter(REDIS_URL);

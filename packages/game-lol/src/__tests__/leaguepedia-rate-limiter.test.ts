@@ -33,23 +33,33 @@ describe("CargoRateLimiter", () => {
 });
 
 describe("RateLimitCircuitBreaker", () => {
-  it("stays closed until tripped", () => {
+  it("stays closed until tripped", async () => {
     const breaker = new RateLimitCircuitBreaker(1_000);
-    expect(() => breaker.assertClosed()).not.toThrow();
+    await expect(breaker.assertClosed()).resolves.toBeUndefined();
   });
 
-  it("blocks all calls immediately after a single trip", () => {
+  it("blocks all calls immediately after a single trip", async () => {
     const breaker = new RateLimitCircuitBreaker(1_000);
-    breaker.trip();
-    expect(() => breaker.assertClosed()).toThrow(/circuit breaker open/);
-    expect(() => breaker.assertClosed()).toThrow(/circuit breaker open/);
+    await breaker.trip();
+    await expect(breaker.assertClosed()).rejects.toThrow(/circuit breaker open/);
+    await expect(breaker.assertClosed()).rejects.toThrow(/circuit breaker open/);
   });
 
   it("closes again once the cooldown elapses", async () => {
     const breaker = new RateLimitCircuitBreaker(50);
-    breaker.trip();
-    expect(() => breaker.assertClosed()).toThrow();
+    await breaker.trip();
+    await expect(breaker.assertClosed()).rejects.toThrow();
     await new Promise((resolve) => setTimeout(resolve, 60));
-    expect(() => breaker.assertClosed()).not.toThrow();
+    await expect(breaker.assertClosed()).resolves.toBeUndefined();
+  });
+
+  it("survives across instances via a shared store", async () => {
+    const { InMemoryKvStore } = await import("@draftgg/core");
+    const store = new InMemoryKvStore();
+    const first = new RateLimitCircuitBreaker(1_000, store);
+    await first.trip();
+
+    const second = new RateLimitCircuitBreaker(1_000, store);
+    await expect(second.assertClosed()).rejects.toThrow(/circuit breaker open/);
   });
 });

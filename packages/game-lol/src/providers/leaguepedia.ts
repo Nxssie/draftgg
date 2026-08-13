@@ -1,5 +1,5 @@
-import type { StatsProvider, StatsCapability, RosterEntry } from "@draftgg/core";
-import { aggregateSeriesStats } from "@draftgg/core";
+import type { StatsProvider, StatsCapability, RosterEntry, KvStorePort } from "@draftgg/core";
+import { aggregateSeriesStats, InMemoryKvStore } from "@draftgg/core";
 
 /**
  * Throttles Cargo API calls to Leaguepedia's configured anon/IP limit
@@ -58,12 +58,25 @@ const cargoRateLimiter = new CargoRateLimiter(5, 60_000, 1_000);
  * risks extending the cooldown further, so we stop touching the API entirely
  * as soon as we see one rate-limit response, rather than retrying sooner.
  */
+const CIRCUIT_BREAKER_KEY = "leaguepedia-circuit-breaker-opened-at";
+
 export class RateLimitCircuitBreaker {
   private openedAt: number | null = null;
 
-  constructor(private readonly cooldownMs: number) {}
+  constructor(
+    private readonly cooldownMs: number,
+    private store: KvStorePort = new InMemoryKvStore(),
+  ) {}
 
-  assertClosed(): void {
+  /** Wired by the composition root so the cooldown survives a worker restart. */
+  setStore(store: KvStorePort): void {
+    this.store = store;
+  }
+
+  async assertClosed(): Promise<void> {
+    const stored = await this.store.get(CIRCUIT_BREAKER_KEY);
+    if (stored !== null) this.openedAt = stored;
+
     if (this.openedAt === null) return;
     const remainingMs = this.openedAt + this.cooldownMs - Date.now();
     if (remainingMs <= 0) {
@@ -75,12 +88,18 @@ export class RateLimitCircuitBreaker {
     );
   }
 
-  trip(): void {
+  async trip(): Promise<void> {
     this.openedAt = Date.now();
+    await this.store.set(CIRCUIT_BREAKER_KEY, this.openedAt, this.cooldownMs);
   }
 }
 
 const cargoCircuitBreaker = new RateLimitCircuitBreaker(6 * 60 * 60 * 1000); // 6h cooldown
+
+/** Wired by the composition root so the cooldown survives a worker restart. */
+export function setLeaguepediaCircuitBreakerStore(store: KvStorePort): void {
+  cargoCircuitBreaker.setStore(store);
+}
 
 /**
  * Logs into Leaguepedia via a Bot Password (Special:BotPasswords) so cargo-query
@@ -217,7 +236,7 @@ export class LeaguepediaProvider implements StatsProvider {
   );
 
   private async cargoQuery(params: URLSearchParams): Promise<Record<string, unknown>> {
-    cargoCircuitBreaker.assertClosed();
+    await cargoCircuitBreaker.assertClosed();
     await cargoRateLimiter.acquire();
     const cookie = await this.session.cookieHeader();
     const headers: Record<string, string> = { "User-Agent": this.userAgent };
@@ -230,7 +249,7 @@ export class LeaguepediaProvider implements StatsProvider {
     if (data.error) {
       const error = data.error as { code: string; info: string };
       if (error.code === "notloggedin" || error.code === "assertuserfailed") this.session.invalidate();
-      if (error.code === "ratelimited") cargoCircuitBreaker.trip();
+      if (error.code === "ratelimited") await cargoCircuitBreaker.trip();
       throw new Error(`Leaguepedia request failed: ${error.code} — ${error.info}`);
     }
     return data;
