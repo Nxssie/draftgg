@@ -44,14 +44,23 @@ queue.createWorker("roster-sync", async (_job) => {
   await rosterSyncJob();
 });
 
-queue.createWorker("stats-fetch", async (job) => {
-  const { matchId, matchdayId, isFinal } = job.payload as {
-    matchId: string;
-    matchdayId: string;
-    isFinal: boolean;
-  };
-  await statsFetchJob(matchId, matchdayId, isFinal ?? true, queue);
-});
+// concurrency: 1 — the only queue that calls Leaguepedia's cargo-query API.
+// Several matches finishing within the same minute would otherwise dispatch
+// concurrent requests that, combined, can exceed Leaguepedia's real rate
+// limit even though each individual job respects the internal rate limiter's
+// spacing (see CargoRateLimiter/RateLimitCircuitBreaker in game-lol).
+queue.createWorker(
+  "stats-fetch",
+  async (job) => {
+    const { matchId, matchdayId, isFinal } = job.payload as {
+      matchId: string;
+      matchdayId: string;
+      isFinal: boolean;
+    };
+    await statsFetchJob(matchId, matchdayId, isFinal ?? true, queue);
+  },
+  { concurrency: 1 },
+);
 
 queue.createWorker("stats-live-poll", async (job) => {
   const { matchId, matchdayId } = job.payload as {

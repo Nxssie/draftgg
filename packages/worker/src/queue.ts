@@ -90,6 +90,7 @@ export class BullMQAdapter implements QueuePort {
   createWorker(
     queueName: string,
     handler: (jobData: JobData) => Promise<void>,
+    opts?: { concurrency?: number },
   ): Worker {
     const worker = new Worker(
       queueName,
@@ -100,7 +101,7 @@ export class BullMQAdapter implements QueuePort {
           payload: job.data as Record<string, unknown>,
         });
       },
-      { connection: this.connection, concurrency: 5 },
+      { connection: this.connection, concurrency: opts?.concurrency ?? 5 },
     );
 
     worker.on("failed", (job, err) => {
