@@ -111,6 +111,10 @@ export async function scheduleSyncJob(queue: QueuePort): Promise<void> {
 
   for (const match of stalledMatches) {
     const delay = STATS_FETCH_DELAY_AFTER_END_MS;
+    // A previous attempt may have permanently failed (e.g. provider circuit
+    // breaker) and still be lingering in Redis under this same fixed id —
+    // clear it first so this retry isn't silently deduplicated away.
+    await queue.removeJob("stats-fetch", `stats-final-${match.id}`);
     await queue.addDelayed(
       "stats-fetch",
       {

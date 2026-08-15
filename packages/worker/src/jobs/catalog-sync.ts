@@ -254,6 +254,10 @@ async function syncMatch(
       .limit(1);
 
     if (!hasStats) {
+      // A previous attempt may have permanently failed (e.g. provider circuit
+      // breaker) and still be lingering in Redis under this same fixed id —
+      // clear it first so this retry isn't silently deduplicated away.
+      await queue.removeJob("stats-fetch", `stats-final-${matchId}`);
       await queue.add("stats-fetch", {
         type: "stats.fetch.final",
         id: `stats-final-${matchId}`,
