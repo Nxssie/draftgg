@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { db, schema } from "@draftgg/db";
-import { eq, and, desc, inArray } from "drizzle-orm";
+import { eq, and, desc, gte, inArray } from "drizzle-orm";
 import { AccountNotFoundError, registry } from "@draftgg/core";
 import { computePersonalMatchRating, type LolPersonalStats } from "@draftgg/game-lol";
 import { getUser } from "./auth";
@@ -201,6 +201,119 @@ meRoutes.get("/api/me/matches", async (c) => {
       : page.map((m) => ({ ...m, rating: null }));
 
   return c.json({ matches: rated, hasMore });
+});
+
+// ── GET /api/me/ranked-summary — standing + LP history for the MMR card ──
+// Same shape as the public player-detail route in leaderboard.ts, scoped to
+// the caller's own linked account instead of a :puuid param.
+meRoutes.get("/api/me/ranked-summary", async (c) => {
+  const user = await getUser(c);
+  if (!user) return c.json({ error: "Login required" }, 401);
+
+  const gameId = c.req.query("gameId") ?? "lol";
+
+  let plugin;
+  try {
+    plugin = registry.getPlugin(gameId);
+  } catch {
+    return c.json({ error: `Unknown game: ${gameId}` }, 404);
+  }
+
+  const queues = plugin.rankedQueues ?? [];
+  if (queues.length === 0) {
+    return c.json({ error: `Ranked tracking not available for game ${gameId}` }, 404);
+  }
+
+  const queue = c.req.query("queue") ?? queues[0].id;
+  if (!queues.some((q) => q.id === queue)) {
+    return c.json({ error: `Unknown queue: ${queue}` }, 400);
+  }
+
+  // days is validated against the fixed chart windows (7/30/60/90), never an
+  // arbitrary range — same rule as the public player-detail route.
+  const days = Number(c.req.query("days") ?? "30");
+  if (![7, 30, 60, 90].includes(days)) {
+    return c.json({ error: "Invalid days — must be one of 7, 30, 60, 90" }, 400);
+  }
+
+  // A user can link more than one platform for the same game; the MMR card
+  // tracks a single ladder, so use the earliest-linked account as the
+  // primary one, like the rest of the "me" pages implicitly assume.
+  const [account] = await db
+    .select({ puuid: schema.linkedGameAccounts.puuid })
+    .from(schema.linkedGameAccounts)
+    .where(and(eq(schema.linkedGameAccounts.userId, user.id), eq(schema.linkedGameAccounts.gameId, gameId)))
+    .orderBy(schema.linkedGameAccounts.linkedAt)
+    .limit(1);
+
+  if (!account) {
+    return c.json({ gameId, queue, queues, standing: null, history: [], rankedMatches: [] });
+  }
+
+  const [standing] = await db
+    .select({
+      tier: schema.rankedStandings.tier,
+      rank: schema.rankedStandings.rank,
+      leaguePoints: schema.rankedStandings.leaguePoints,
+      wins: schema.rankedStandings.wins,
+      losses: schema.rankedStandings.losses,
+      updatedAt: schema.rankedStandings.updatedAt,
+    })
+    .from(schema.rankedStandings)
+    .where(
+      and(
+        eq(schema.rankedStandings.puuid, account.puuid),
+        eq(schema.rankedStandings.gameId, gameId),
+        eq(schema.rankedStandings.queueType, queue),
+      ),
+    )
+    .limit(1);
+
+  const since = Math.floor(Date.now() / 1000) - days * 86400;
+  const history = await db
+    .select({
+      snapshotAt: schema.rankedLpHistory.snapshotAt,
+      tier: schema.rankedLpHistory.tier,
+      rank: schema.rankedLpHistory.rank,
+      leaguePoints: schema.rankedLpHistory.leaguePoints,
+      wins: schema.rankedLpHistory.wins,
+      losses: schema.rankedLpHistory.losses,
+    })
+    .from(schema.rankedLpHistory)
+    .where(
+      and(
+        eq(schema.rankedLpHistory.puuid, account.puuid),
+        eq(schema.rankedLpHistory.queueType, queue),
+        eq(schema.rankedLpHistory.gameId, gameId),
+        gte(schema.rankedLpHistory.snapshotAt, since),
+      ),
+    )
+    .orderBy(schema.rankedLpHistory.snapshotAt)
+    .limit(1000);
+
+  // Ranked-only, chronological W/L for the recent-form signal in the MMR
+  // trend verdict — mirrors the public route's rankedMatches query.
+  const rankedQueueId = plugin.rankedQueueMatchIds?.[queue];
+  const rankedMatches =
+    rankedQueueId === undefined
+      ? []
+      : await db
+          .select({
+            playedAt: schema.personalMatches.playedAt,
+            win: schema.personalMatches.win,
+          })
+          .from(schema.personalMatches)
+          .where(
+            and(
+              eq(schema.personalMatches.puuid, account.puuid),
+              eq(schema.personalMatches.queueId, rankedQueueId),
+              gte(schema.personalMatches.playedAt, since),
+            ),
+          )
+          .orderBy(schema.personalMatches.playedAt)
+          .limit(500);
+
+  return c.json({ gameId, queue, queues, standing: standing ?? null, history, rankedMatches });
 });
 
 // ── GET /api/me/matches/:matchId — build for one match, loaded on expand ──

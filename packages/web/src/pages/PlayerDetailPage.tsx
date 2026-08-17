@@ -1,12 +1,13 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import type { MouseEvent } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import { TierBadge, TIER_COLORS } from "@/components/TierBadge";
+import { TierBadge } from "@/components/TierBadge";
 import { ArrowClockwiseIcon, CollapseIcon, ExpandIcon } from "@/components/icons";
 import { MatchHistoryRow, QUEUE_FILTER_OPTIONS, type MatchHistoryMatch, type QueueFilter } from "@/components/MatchHistoryRow";
 import { LiveGamePanel, type LiveGame, type LastMatchStats } from "@/components/LiveGamePanel";
 import { useDdragonVersion } from "@/components/RiotIcons";
 import { formatRelative } from "@/lib/format";
+import { ladderPosition, tierColor, TIER_ORDER } from "@/lib/ranked";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -51,23 +52,6 @@ type PlayerData = {
 
 const DAY_OPTIONS = [7, 30, 60, 90] as const;
 type Days = (typeof DAY_OPTIONS)[number];
-
-// Ladder scale for the evolution chart. Raw LP is 0-100 per division, so a
-// plain LP axis is meaningless — map to a continuous ladder position instead:
-// each division is 100 units, and LP (0-100) is the position within it. A
-// promotion therefore reads as a step across division bands, and the slope
-// inside a band is the LP pace. Apex tiers (MASTER+) report division "I"
-// with unbounded LP; clamp so the position stays inside the tier's band.
-const TIER_ORDER = ["IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "DIAMOND", "MASTER", "GRANDMASTER", "CHALLENGER"];
-const DIVISION_ORDER = ["IV", "III", "II", "I"];
-
-function ladderPosition(tier: string, rank: string, leaguePoints: number): number {
-  const t = Math.max(0, TIER_ORDER.indexOf(tier.toUpperCase()));
-  const d = Math.max(0, DIVISION_ORDER.indexOf(rank.toUpperCase()));
-  return t * 400 + d * 100 + Math.min(Math.max(leaguePoints, 0), 100);
-}
-
-const tierColor = (tier: string) => TIER_COLORS[tier.toUpperCase()] ?? "#bec5cc";
 
 function fmtDate(ts: number): string {
   return new Date(ts * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric" });

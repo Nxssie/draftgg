@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { MatchHistoryRow, QUEUE_FILTER_OPTIONS, type MatchHistoryMatch, type QueueFilter } from "@/components/MatchHistoryRow";
+import { MmrCard, type RankedSummary } from "@/components/MmrCard";
 import { useDdragonVersion } from "@/components/RiotIcons";
 import { formatRelative } from "@/lib/format";
 import { PLATFORMS } from "@/lib/riot";
@@ -114,7 +115,24 @@ export function MePage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [queueFilter, setQueueFilter] = useState<QueueFilter>("all");
   const [syncing, setSyncing] = useState<string | null>(null);
+  const [rankedSummary, setRankedSummary] = useState<RankedSummary | null>(null);
+  const [rankedSummaryLoading, setRankedSummaryLoading] = useState(true);
+  const [rankedQueue, setRankedQueue] = useState<string | null>(null);
   const ddragonVersion = useDdragonVersion();
+
+  const loadRankedSummary = useCallback((queue: string | null) => {
+    setRankedSummaryLoading(true);
+    const params = new URLSearchParams({ days: "30" });
+    if (queue) params.set("queue", queue);
+    fetch(`/api/me/ranked-summary?${params}`, { credentials: "include" })
+      .then((r) => r.json())
+      .then((data: RankedSummary) => {
+        setRankedSummary(data);
+        setRankedQueue(data.queue ?? null);
+      })
+      .catch(() => setRankedSummary(null))
+      .finally(() => setRankedSummaryLoading(false));
+  }, []);
 
   const matchesUrl = (offset: number) => {
     const params = new URLSearchParams({ limit: String(MATCHES_PAGE_SIZE), offset: String(offset) });
@@ -141,7 +159,9 @@ export function MePage() {
       .then((data) => setAccounts(data.accounts ?? []))
       .catch(() => {});
     loadMatches();
-  }, [loadMatches]);
+    loadRankedSummary(rankedQueue);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadMatches, loadRankedSummary]);
 
   const loadMoreMatches = useCallback(() => {
     setLoadingMore(true);
@@ -178,6 +198,11 @@ export function MePage() {
     }
     if (loggedIn) loadMatches();
   }, [queueFilter, loggedIn, loadMatches]);
+
+  const handleRankedQueueChange = (queue: string) => {
+    setRankedQueue(queue);
+    loadRankedSummary(queue);
+  };
 
   const triggerSync = async (platform: string) => {
     setSyncing(platform);
@@ -241,6 +266,10 @@ export function MePage() {
             </div>
           ))}
         </div>
+      )}
+
+      {accounts.length > 0 && (
+        <MmrCard data={rankedSummary} loading={rankedSummaryLoading} onQueueChange={handleRankedQueueChange} />
       )}
 
       <LinkAccountForm onLinked={load} />
