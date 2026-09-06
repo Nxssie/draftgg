@@ -1,8 +1,8 @@
 import { Hono } from "hono";
 import { db, schema } from "@draftgg/db";
-import { eq, and, desc, inArray } from "drizzle-orm";
+import { eq, and, desc, inArray, count, sql } from "drizzle-orm";
 import { AccountNotFoundError, registry } from "@draftgg/core";
-import { computePersonalMatchRating, type LolPersonalStats } from "@draftgg/game-lol";
+import { computePersonalMatchRating, eloTierForRating, type LolPersonalStats } from "@draftgg/game-lol";
 import { getUser } from "./auth";
 import { enqueue } from "../lib/queue";
 import { ensureItemEventsBackfilled, fetchMatchupData } from "../lib/match-detail";
@@ -127,6 +127,84 @@ meRoutes.post("/api/me/game-accounts/:platform/sync", async (c) => {
   return c.json({ ok: true });
 });
 
+// ── GET /api/me/elo — personal ELO ladder (SR normal games) ──
+meRoutes.get("/api/me/elo", async (c) => {
+  const user = await getUser(c);
+  if (!user) return c.json({ error: "Login required" }, 401);
+
+  const gameId = c.req.query("gameId") ?? "lol";
+  const limitParam = Number(c.req.query("historyLimit"));
+  const historyLimit = Math.min(Math.max(Number.isInteger(limitParam) && limitParam > 0 ? limitParam : 200, 1), 1000);
+
+  const accounts = await db
+    .select()
+    .from(schema.linkedGameAccounts)
+    .where(and(eq(schema.linkedGameAccounts.userId, user.id), eq(schema.linkedGameAccounts.gameId, gameId)));
+
+  const ladders: {
+    puuid: string;
+    gameName: string;
+    tagLine: string;
+    platform: string;
+    rating: number;
+    tier: string;
+    games: number;
+    wins: number;
+    losses: number;
+    history: { matchId: string; playedAt: number; ratingAfter: number; delta: number; win: boolean }[];
+  }[] = [];
+  for (const account of accounts) {
+    // gamesPlayed is monotonic per ladder, so the latest row needs no
+    // playedAt/matchId tiebreaker and is independent of text collation.
+    const [latest] = await db
+      .select()
+      .from(schema.personalEloHistory)
+      .where(eq(schema.personalEloHistory.puuid, account.puuid))
+      .orderBy(desc(schema.personalEloHistory.gamesPlayed))
+      .limit(1);
+    if (!latest) continue;
+
+    const [totals] = await db
+      .select({
+        games: count(),
+        wins: sql<number>`sum(case when ${schema.personalEloHistory.win} then 1 else 0 end)`,
+      })
+      .from(schema.personalEloHistory)
+      .where(eq(schema.personalEloHistory.puuid, account.puuid));
+
+    const history = await db
+      .select({
+        matchId: schema.personalEloHistory.matchId,
+        playedAt: schema.personalEloHistory.playedAt,
+        ratingAfter: schema.personalEloHistory.ratingAfter,
+        delta: schema.personalEloHistory.delta,
+        win: schema.personalEloHistory.win,
+      })
+      .from(schema.personalEloHistory)
+      .where(eq(schema.personalEloHistory.puuid, account.puuid))
+      .orderBy(desc(schema.personalEloHistory.gamesPlayed))
+      .limit(historyLimit);
+
+    const games = Number(totals.games);
+    const wins = Number(totals.wins);
+    ladders.push({
+      puuid: account.puuid,
+      gameName: account.gameName,
+      tagLine: account.tagLine,
+      platform: account.platform,
+      rating: latest.ratingAfter,
+      tier: eloTierForRating(latest.ratingAfter),
+      games,
+      wins,
+      losses: games - wins,
+      // Chronological for charting; capped to the latest historyLimit games.
+      history: history.reverse(),
+    });
+  }
+
+  return c.json({ ladders });
+});
+
 // ── GET /api/me/matches — personal match history ─────────
 meRoutes.get("/api/me/matches", async (c) => {
   const user = await getUser(c);
@@ -166,8 +244,18 @@ meRoutes.get("/api/me/matches", async (c) => {
       deaths: schema.personalMatches.deaths,
       assists: schema.personalMatches.assists,
       stats: schema.personalMatches.stats,
+      // Null for matches outside the personal ELO ladder (ranked, ARAM, remakes).
+      eloAfter: schema.personalEloHistory.ratingAfter,
+      eloDelta: schema.personalEloHistory.delta,
     })
     .from(schema.personalMatches)
+    .leftJoin(
+      schema.personalEloHistory,
+      and(
+        eq(schema.personalEloHistory.matchId, schema.personalMatches.matchId),
+        eq(schema.personalEloHistory.puuid, schema.personalMatches.puuid),
+      ),
+    )
     .where(
       and(
         puuids.length === 1
