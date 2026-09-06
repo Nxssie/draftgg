@@ -58,6 +58,7 @@ index and TLS are discarded. A password-protected or TLS Redis needs adapter cha
 | `oracle-elixir-sync` | `oracleElixirSyncJob` | — |
 | `personal-sync` | `personalSyncDispatchJob` | — |
 | `personal-account-sync` | `personalAccountSyncJob` | `{ userId, gameId, platform }` |
+| `personal-elo-recompute` | `recomputeAllPersonalElo` | — (triggered by account syncs, deduped per minute) |
 
 ### Schedules
 
@@ -265,22 +266,42 @@ client self-throttles to ~1 request / 1.5 s process-wide to stay under personal-
 advances when the job completes, which is why a freshly linked account shows "first sync pending"
 for the whole duration of its backfill.
 
-Each account sync also **recomputes the personal ELO ladder** (`personal_elo_history` +
-`personal_elo_seasons`): a pure, Riot-free fold (`computeEloSeries`, `packages/core/src/elo.ts`)
-over the account's stored SR normal games (queueIds 400/430/490, remakes and sub-5-minute games
-excluded). The math is two-layer, mirroring real ranked: a hidden **MMR** (slow, symmetric) and a
-visible **rating** whose per-game delta is modulated by the MMR↔rating gap — wins amplified and
-losses damped while the rating sits below the MMR, the reverse above it — so the rating chases the
-MMR and plateaus at it instead of oscillating back down. Seasons are separate series (UTC-year
-keys, `lolEloSeasonForTimestamp`): each season folds from a soft reset of the previous season's
-final MMR (`startRating + (finalMmr − startRating) × 0.5`, Riot-style), so a better last season
-means a higher starting base, and every season gets an archive row (start/final/peak/W-L).
-Games are ordered by `(playedAt, matchId)`, so the result is identical whether a match arrived
-live or in a backfill. The recompute runs on every sync unconditionally (that is what self-heals
-rule edits and backfills), but diffs against the stored rows first, so a steady-state sync writes
-nothing. Rows carry `eloVersion` (`LOL_ELO_VERSION`, 2 as of the two-layer change); bumping it
-re-ladders every account from zero and drops superseded rows. The current rating is always the row
-with the highest `(season, gamesPlayed)`.
+Each account sync also **backfills missing lobbies** and then **triggers the global personal ELO
+recompute** (`personal_elo_history` + `personal_elo_seasons`). Since v3, `personal_matches`
+carries the whole lobby (`participants` jsonb: puuid + teamId for all 10 players) — rows synced
+before v3 are filled from the cheapest source first: another tracked account that already ingested
+the same matchId has the identical lobby (one Riot fetch serves every account). What remains is
+refetched (summary only, no timeline) **only when another linked account exists** — with a single
+account no lobby can ever matter — and capped at 200 Riot calls per sync (a years-deep account
+spreads its backfill over cycles, keeping jobs short and the shared rate-limit budget for fresh
+matches). A game without a lobby just scores as blind 0.5.
+
+The ladder itself is a pure, Riot-free fold (`computeEloSeries`, `packages/core/src/elo.ts`) over
+the stored SR normal games (queueIds 400/430/490, remakes and sub-5-minute games excluded). The
+math is two-layer, mirroring real ranked: a hidden **MMR** (slow, symmetric) and a visible
+**rating** whose per-game delta is modulated by the MMR↔rating gap — wins amplified and losses
+damped while the rating sits below the MMR, the reverse above it — so the rating chases the MMR
+and plateaus at it instead of oscillating back down. Expected score is **opponent-aware**: for
+each game, tracked players' MMRs feed `E = 1/(1+10^((enemyEst − teamEst)/400))` (team averages;
+every untracked seat is substituted with the owner's own rating — the matchmaking prior — so a
+lobby with no tracked accounts scores exactly 0.5, and beating a tracked smurf pays more than
+deaf ±K).
+
+MMRs are mutually dependent, so the fold is **global**: all linked accounts, fixed puuid order,
+iterated to the fixed point (max shift ≤ 0.01, capped at 10 passes). Still deterministic and
+self-healing: it runs on every sync trigger, but through a **deduped queue job**
+(`personal-elo-recompute`, minute-bucketed id) so a cycle folds once instead of once per account,
+and a **dirty check** (match count + win tally vs the history table at the current `eloVersion`)
+skips the whole fold when nothing changed — a steady-state cycle does two small aggregate queries.
+An unlink forces a recompute because surviving lobbies referenced the deleted puuid (its removal
+keeps the signature clean). Beware: one account's ladder can move when *another* account's matches
+sync — that is correct ELO behaviour. Seasons are separate series (UTC-year keys,
+`lolEloSeasonForTimestamp`): each season folds from a soft reset of the previous season's final
+MMR (`startRating + (finalMmr − startRating) × 0.5`, Riot-style), so a better last season means a
+higher starting base, and every season gets an archive row (start/final/peak/W-L). Rows carry
+`eloVersion` (`LOL_ELO_VERSION`, 3 as of the opponent-aware change); bumping it re-ladders every
+account from zero and drops superseded rows. The current rating is always the row with the highest
+`(season, gamesPlayed)`.
 
 Each account sync also refreshes the account's **ranked standings** (`ranked_standings`): it asks the
 provider for the current league entries (league-v4, platform-routed — one extra request per account)

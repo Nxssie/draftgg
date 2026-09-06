@@ -60,14 +60,16 @@ and stats from another, and what would make a future migration to an official da
 merge rather than a rewrite.
 
 **Personal play.** `linked_game_accounts` (a user's own Riot account, keyed by puuid) →
-`personal_matches` (their matches, rated with `computePersonalMatchRating`) → `ranked_standings`
-(a per-queue ladder snapshot: tier/division/LP, refreshed on every account sync) — the data behind
-the public per-queue ranked leaderboard. Alongside it, `personal_elo_history` +
-`personal_elo_seasons` are a two-layer personal ELO ladder over SR normal games (400/430/490,
-remakes excluded) — a hidden MMR and a visible rating that chases it, recomputed from zero on
-every account sync by a pure fold (`computeEloSeries` in core), season-scoped (UTC year) with
-Riot-style soft resets between seasons and a per-season archive, displayed with cosmetic Riot
-tier names (`eloTierForRating`) — normal games standing in for ranked, without touching real MMR.
+`personal_matches` (their matches — including the persisted lobby in `participants`, which lets
+tracked accounts' MMRs feed each other's expected scores — and rated with
+`computePersonalMatchRating`) → `ranked_standings` (a per-queue ladder snapshot: tier/division/LP,
+refreshed on every account sync) — the data behind the public per-queue ranked leaderboard.
+Alongside it, `personal_elo_history` + `personal_elo_seasons` are a two-layer personal ELO ladder
+over SR normal games (400/430/490, remakes excluded) — a hidden MMR and a visible rating that
+chases it, opponent-aware through the persisted lobbies, recomputed globally from zero on every
+account sync by a pure fold (`computeEloSeries` in core), season-scoped (UTC year) with Riot-style
+soft resets between seasons and a per-season archive, displayed with cosmetic Riot tier names
+(`eloTierForRating`) — normal games standing in for ranked, without touching real MMR.
 
 Two conventions worth internalising:
 
