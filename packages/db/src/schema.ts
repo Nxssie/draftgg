@@ -479,9 +479,11 @@ export const rankedLpHistory = pgTable(
 );
 
 // One row per ladder-eligible normal game (SR normals, versioned by
-// eloVersion): the personal ELO ladder. There is deliberately no "current"
-// table — the current rating is the latest row (max gamesPlayed), and the
-// worker recomputes the whole ladder from zero on every account sync.
+// eloVersion): the personal ELO ladder, two-layer like real ranked — the
+// visible rating plus the hidden MMR it chases. Rows are season-scoped
+// (season = UTC year); there is deliberately no "current" table — the current
+// rating is the latest row (max season, then gamesPlayed), and the worker
+// recomputes the whole ladder from zero on every account sync.
 export const personalEloHistory = pgTable(
   "personal_elo_history",
   {
@@ -490,22 +492,47 @@ export const personalEloHistory = pgTable(
     gameId: text("game_id")
       .notNull()
       .references(() => games.id),
-    eloVersion: integer("elo_version").notNull().default(1),
-    // double precision, not real: the worker diffs recomputed ratings against
-    // stored ones to keep steady-state syncs write-free, and float4 would
-    // never compare equal to the JS numbers it round-trips.
+    eloVersion: integer("elo_version").notNull().default(2),
+    season: text("season").notNull().default(""), // e.g. "2026"; pre-v2 rows are rewritten by recompute
     ratingBefore: doublePrecision("rating_before").notNull(),
     ratingAfter: doublePrecision("rating_after").notNull(),
     delta: doublePrecision("delta").notNull(),
     kFactor: doublePrecision("k_factor").notNull(),
+    mmrBefore: doublePrecision("mmr_before").notNull().default(0),
+    mmrAfter: doublePrecision("mmr_after").notNull().default(0),
     win: boolean("win").notNull(),
-    gamesPlayed: integer("games_played").notNull(), // ladder game number after this match (1-based)
+    gamesPlayed: integer("games_played").notNull(), // ladder game number after this match (1-based, per season)
     playedAt: integer("played_at").notNull(),
   },
   (t) => [
     primaryKey({ columns: [t.puuid, t.matchId] }),
     index("personal_elo_history_played_idx").on(t.puuid, t.playedAt),
   ],
+);
+
+// Season archive: one summary row per (puuid, season) with games — the
+// end-of-season record that survives resets. The worker upserts it on every
+// recompute; a season with no games has no row.
+export const personalEloSeasons = pgTable(
+  "personal_elo_seasons",
+  {
+    puuid: text("puuid").notNull(),
+    season: text("season").notNull(), // e.g. "2026"
+    gameId: text("game_id")
+      .notNull()
+      .references(() => games.id),
+    eloVersion: integer("elo_version").notNull().default(2),
+    startRating: doublePrecision("start_rating").notNull(), // soft-reset value the season started from
+    finalRating: doublePrecision("final_rating").notNull(),
+    finalMmr: doublePrecision("final_mmr").notNull(),
+    peak: doublePrecision("peak").notNull(), // highest visible rating in the season
+    games: integer("games").notNull(),
+    wins: integer("wins").notNull(),
+    firstGameAt: integer("first_game_at").notNull(),
+    lastGameAt: integer("last_game_at").notNull(),
+    updatedAt: integer("updated_at").notNull().$defaultFn(() => Math.floor(Date.now() / 1000)),
+  },
+  (t) => [primaryKey({ columns: [t.puuid, t.season] })],
 );
 
 // ── External IDs ─────────────────────────────────────────
