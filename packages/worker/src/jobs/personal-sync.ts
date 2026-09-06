@@ -1,7 +1,7 @@
 import { db, schema } from "@draftgg/db";
 import { eq, and, inArray, gte, sql } from "drizzle-orm";
-import { computeEloSeries, registry, type QueuePort } from "@draftgg/core";
-import { LOL_ELO_VERSION, LOL_NORMAL_ELO_QUEUE_IDS } from "@draftgg/game-lol";
+import { computeEloSeries, defaultEloConfig, registry, softResetRating, type QueuePort } from "@draftgg/core";
+import { LOL_ELO_VERSION, LOL_NORMAL_ELO_QUEUE_IDS, lolEloSeasonForTimestamp } from "@draftgg/game-lol";
 
 /** First sync of a newly linked account backfills this many days of matches. */
 const INITIAL_BACKFILL_DAYS = 30;
@@ -157,10 +157,15 @@ export async function personalAccountSyncJob(
 
 /**
  * Recomputes one account's personal ELO ladder (SR normal games) from zero.
+ * Two layers, like real ranked: a hidden MMR (slow, symmetric) and a visible
+ * rating that chases it. Seasons are separate series — each folds from a soft
+ * reset of the previous season's final MMR, so a better last season means a
+ * higher starting base, and only the MMR truly carries over.
+ *
  * A pure fold over stored matches — deterministic regardless of ingestion
  * order — so the result is the same whether a match arrives live or in a
  * backfill. Steady-state syncs write nothing: rows are diffed against the
- * stored history and only missing/changed rows are upserted.
+ * stored history first and only missing/changed rows are upserted.
  *
  * Exported for recompute-personal-elo-cli (Riot-free verification).
  */
@@ -191,20 +196,71 @@ export async function recomputePersonalElo(account: {
       ),
     );
 
-  const series = computeEloSeries(ladderMatches);
-  const seriesIds = new Set(series.map((entry) => entry.matchId));
+  const bySeason = new Map<string, { matchId: string; playedAt: number; win: boolean }[]>();
+  for (const m of ladderMatches) {
+    const season = lolEloSeasonForTimestamp(m.playedAt);
+    const list = bySeason.get(season);
+    if (list) list.push(m);
+    else bySeason.set(season, [m]);
+  }
+  const seasons = [...bySeason.keys()].sort();
+
+  const historyRows: (typeof schema.personalEloHistory.$inferInsert)[] = [];
+  const seasonRows: (typeof schema.personalEloSeasons.$inferInsert)[] = [];
+  let prevFinalMmr: number | null = null;
+  for (const season of seasons) {
+    const startRating = prevFinalMmr === null ? defaultEloConfig.startRating : softResetRating(prevFinalMmr);
+    const series = computeEloSeries(bySeason.get(season)!, { ...defaultEloConfig, startRating });
+    prevFinalMmr = series.at(-1)!.mmrAfter;
+
+    for (const entry of series) {
+      historyRows.push({
+        puuid: account.puuid,
+        matchId: entry.matchId,
+        gameId: account.gameId,
+        eloVersion: LOL_ELO_VERSION,
+        season,
+        ratingBefore: entry.ratingBefore,
+        ratingAfter: entry.ratingAfter,
+        delta: entry.delta,
+        kFactor: entry.kFactor,
+        mmrBefore: entry.mmrBefore,
+        mmrAfter: entry.mmrAfter,
+        win: entry.win,
+        gamesPlayed: entry.gamesPlayed,
+        playedAt: entry.playedAt,
+      });
+    }
+
+    seasonRows.push({
+      puuid: account.puuid,
+      season,
+      gameId: account.gameId,
+      eloVersion: LOL_ELO_VERSION,
+      startRating,
+      finalRating: series.at(-1)!.ratingAfter,
+      finalMmr: prevFinalMmr,
+      peak: Math.max(...series.map((e) => e.ratingAfter)),
+      games: series.length,
+      wins: series.filter((e) => e.win).length,
+      firstGameAt: series[0].playedAt,
+      lastGameAt: series.at(-1)!.playedAt,
+    });
+  }
 
   const existing = await db
     .select({
       matchId: schema.personalEloHistory.matchId,
       ratingAfter: schema.personalEloHistory.ratingAfter,
+      mmrAfter: schema.personalEloHistory.mmrAfter,
       eloVersion: schema.personalEloHistory.eloVersion,
     })
     .from(schema.personalEloHistory)
     .where(eq(schema.personalEloHistory.puuid, account.puuid));
 
+  const liveIds = new Set(historyRows.map((row) => row.matchId));
   const staleIds = existing
-    .filter((row) => !seriesIds.has(row.matchId) || row.eloVersion !== LOL_ELO_VERSION)
+    .filter((row) => !liveIds.has(row.matchId) || row.eloVersion !== LOL_ELO_VERSION)
     .map((row) => row.matchId);
   if (staleIds.length > 0) {
     await db
@@ -213,9 +269,14 @@ export async function recomputePersonalElo(account: {
   }
 
   const existingByMatch = new Map(existing.map((row) => [row.matchId, row]));
-  const changed = series.filter((entry) => {
-    const prev = existingByMatch.get(entry.matchId);
-    return !prev || prev.eloVersion !== LOL_ELO_VERSION || prev.ratingAfter !== entry.ratingAfter;
+  const changed = historyRows.filter((row) => {
+    const prev = existingByMatch.get(row.matchId);
+    return (
+      !prev ||
+      prev.eloVersion !== LOL_ELO_VERSION ||
+      prev.ratingAfter !== row.ratingAfter ||
+      prev.mmrAfter !== row.mmrAfter
+    );
   });
 
   // Chunked so a years-deep backfill stays under pg's parameter limit.
@@ -223,29 +284,18 @@ export async function recomputePersonalElo(account: {
   for (let i = 0; i < changed.length; i += CHUNK) {
     await db
       .insert(schema.personalEloHistory)
-      .values(
-        changed.slice(i, i + CHUNK).map((entry) => ({
-          puuid: account.puuid,
-          matchId: entry.matchId,
-          gameId: account.gameId,
-          eloVersion: LOL_ELO_VERSION,
-          ratingBefore: entry.ratingBefore,
-          ratingAfter: entry.ratingAfter,
-          delta: entry.delta,
-          kFactor: entry.kFactor,
-          win: entry.win,
-          gamesPlayed: entry.gamesPlayed,
-          playedAt: entry.playedAt,
-        })),
-      )
+      .values(changed.slice(i, i + CHUNK))
       .onConflictDoUpdate({
         target: [schema.personalEloHistory.puuid, schema.personalEloHistory.matchId],
         set: {
           eloVersion: sql`excluded.elo_version`,
+          season: sql`excluded.season`,
           ratingBefore: sql`excluded.rating_before`,
           ratingAfter: sql`excluded.rating_after`,
           delta: sql`excluded.delta`,
           kFactor: sql`excluded.k_factor`,
+          mmrBefore: sql`excluded.mmr_before`,
+          mmrAfter: sql`excluded.mmr_after`,
           win: sql`excluded.win`,
           gamesPlayed: sql`excluded.games_played`,
           playedAt: sql`excluded.played_at`,
@@ -253,9 +303,42 @@ export async function recomputePersonalElo(account: {
       });
   }
 
-  const current = series.at(-1);
+  // Season archive: drop seasons that no longer have games, upsert the rest.
+  const existingSeasons = await db
+    .select({ season: schema.personalEloSeasons.season })
+    .from(schema.personalEloSeasons)
+    .where(eq(schema.personalEloSeasons.puuid, account.puuid));
+  const liveSeasons = new Set(seasonRows.map((row) => row.season));
+  const staleSeasons = existingSeasons.map((row) => row.season).filter((s) => !liveSeasons.has(s));
+  if (staleSeasons.length > 0) {
+    await db
+      .delete(schema.personalEloSeasons)
+      .where(and(eq(schema.personalEloSeasons.puuid, account.puuid), inArray(schema.personalEloSeasons.season, staleSeasons)));
+  }
+  if (seasonRows.length > 0) {
+    await db
+      .insert(schema.personalEloSeasons)
+      .values(seasonRows)
+      .onConflictDoUpdate({
+        target: [schema.personalEloSeasons.puuid, schema.personalEloSeasons.season],
+        set: {
+          eloVersion: sql`excluded.elo_version`,
+          startRating: sql`excluded.start_rating`,
+          finalRating: sql`excluded.final_rating`,
+          finalMmr: sql`excluded.final_mmr`,
+          peak: sql`excluded.peak`,
+          games: sql`excluded.games`,
+          wins: sql`excluded.wins`,
+          firstGameAt: sql`excluded.first_game_at`,
+          lastGameAt: sql`excluded.last_game_at`,
+          updatedAt: sql`excluded.updated_at`,
+        },
+      });
+  }
+
+  const currentSeason = seasonRows.at(-1);
   console.log(
-    `🎯 personal.elo ${account.gameName}#${account.tagLine}: ${series.length} ladder game(s), rating ${current ? current.ratingAfter : "n/a"} (${changed.length} row(s) written)`,
+    `🎯 personal.elo ${account.gameName}#${account.tagLine}: ${historyRows.length} ladder game(s) across ${seasonRows.length} season(s), rating ${currentSeason ? `${Math.round(currentSeason.finalRating)} (mmr ${Math.round(currentSeason.finalMmr)}, season ${currentSeason.season})` : "n/a"} (${changed.length} row(s) written)`,
   );
 }
 
