@@ -420,6 +420,10 @@ export const personalMatches = pgTable(
     deaths: integer("deaths").notNull().default(0),
     assists: integer("assists").notNull().default(0),
     items: jsonb("items").$type<number[]>().notNull().default([]),
+    // The whole lobby (allies and enemies), for cross-account ELO: tracked
+    // opponents' ratings feed the expected score. Empty for matches synced
+    // before v3 — backfilled from Riot on the next account sync.
+    participants: jsonb("participants").$type<{ puuid: string; teamId: number }[]>().notNull().default([]),
     perks: jsonb("perks").$type<Record<string, unknown>>().notNull().default({}),
     itemEvents: jsonb("item_events").$type<{ t: number; itemId: number }[]>().notNull().default([]),
     stats: jsonb("stats").$type<Record<string, unknown>>().notNull(),
