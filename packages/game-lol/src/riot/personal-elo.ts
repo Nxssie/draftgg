@@ -6,11 +6,22 @@
 export const LOL_NORMAL_ELO_QUEUE_IDS = [400, 430, 490] as const;
 
 /**
- * Version of the ladder math + queue set, stamped on every
- * personal_elo_history row. Bump (never mutate) to re-ladder every account
- * from zero on the next sync; rows of older versions are dropped.
+ * Version of the ladder math + queue set, stamped on every personal_elo_history
+ * row. v1: symmetric ELO. v2: two-layer (hidden MMR + visible LP-like rating
+ * chasing it), season-scoped with soft resets. Bump (never mutate) to
+ * re-ladder every account from zero on the next sync; rows of older versions
+ * are dropped.
  */
-export const LOL_ELO_VERSION = 1;
+export const LOL_ELO_VERSION = 2;
+
+/**
+ * Season key for a played-at timestamp: the UTC calendar year, aligned with
+ * Riot's annual ranked season reset in early January. Separate series per
+ * season — each folds from a soft reset of the player's previous final MMR.
+ */
+export function lolEloSeasonForTimestamp(playedAt: number): string {
+  return String(new Date(playedAt * 1000).getUTCFullYear());
+}
 
 /**
  * Cosmetic tier mapping for the personal ELO, using Riot's ladder names so
