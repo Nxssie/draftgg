@@ -68,7 +68,7 @@ export {
 export type { PricingPolicy, RelativePricingPolicy } from "./pricing";
 
 // Personal rating (ELO)
-export { applyEloGame, computeEloSeries, defaultEloConfig } from "./elo";
+export { applyEloGame, computeEloSeries, defaultEloConfig, softResetRating } from "./elo";
 export type { EloConfig, EloSeedMatch, EloSeriesEntry } from "./elo";
 
 // Events
