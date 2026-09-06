@@ -3,6 +3,7 @@ import {
   text,
   integer,
   real,
+  doublePrecision,
   boolean,
   jsonb,
   timestamp,
@@ -414,6 +415,7 @@ export const personalMatches = pgTable(
     championName: text("champion_name").notNull().default(""),
     role: text("role").notNull().default(""),
     win: boolean("win").notNull().default(false),
+    remade: boolean("remade").notNull().default(false),
     kills: integer("kills").notNull().default(0),
     deaths: integer("deaths").notNull().default(0),
     assists: integer("assists").notNull().default(0),
@@ -473,6 +475,36 @@ export const rankedLpHistory = pgTable(
   (t) => [
     primaryKey({ columns: [t.puuid, t.queueType, t.snapshotAt] }),
     index("rlh_puuid_queue_idx").on(t.puuid, t.queueType, t.snapshotAt),
+  ],
+);
+
+// One row per ladder-eligible normal game (SR normals, versioned by
+// eloVersion): the personal ELO ladder. There is deliberately no "current"
+// table — the current rating is the latest row (max gamesPlayed), and the
+// worker recomputes the whole ladder from zero on every account sync.
+export const personalEloHistory = pgTable(
+  "personal_elo_history",
+  {
+    puuid: text("puuid").notNull(),
+    matchId: text("match_id").notNull(),
+    gameId: text("game_id")
+      .notNull()
+      .references(() => games.id),
+    eloVersion: integer("elo_version").notNull().default(1),
+    // double precision, not real: the worker diffs recomputed ratings against
+    // stored ones to keep steady-state syncs write-free, and float4 would
+    // never compare equal to the JS numbers it round-trips.
+    ratingBefore: doublePrecision("rating_before").notNull(),
+    ratingAfter: doublePrecision("rating_after").notNull(),
+    delta: doublePrecision("delta").notNull(),
+    kFactor: doublePrecision("k_factor").notNull(),
+    win: boolean("win").notNull(),
+    gamesPlayed: integer("games_played").notNull(), // ladder game number after this match (1-based)
+    playedAt: integer("played_at").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.puuid, t.matchId] }),
+    index("personal_elo_history_played_idx").on(t.puuid, t.playedAt),
   ],
 );
 

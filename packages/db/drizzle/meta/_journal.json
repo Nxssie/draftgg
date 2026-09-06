@@ -71,6 +71,20 @@
       "when": 1786629600000,
       "tag": "0009_fix_leaderboard_matchday_fk",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1788695229123,
+      "tag": "0010_swift_songbird",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1788695373986,
+      "tag": "0011_gorgeous_whirlwind",
+      "breakpoints": true
     }
   ]
 }
