@@ -1,0 +1,1 @@
+ALTER TABLE "personal_matches" ADD COLUMN "participants" jsonb DEFAULT '[]'::jsonb NOT NULL;

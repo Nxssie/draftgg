@@ -92,6 +92,13 @@
       "when": 1788700809614,
       "tag": "0012_strong_gamma_corps",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1788708370283,
+      "tag": "0013_strong_korath",
+      "breakpoints": true
     }
   ]
 }
