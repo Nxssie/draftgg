@@ -1,11 +1,13 @@
 import { db, schema } from "@draftgg/db";
 import { eq } from "drizzle-orm";
-import { recomputePersonalElo } from "../jobs/personal-sync";
+import { recomputeAllPersonalElo } from "../jobs/personal-sync";
 
 // Recomputes the personal ELO ladder for every linked lol account without
-// touching the Riot API: exercises the fold path of personal.account.sync.
+// touching the Riot API: exercises the global cross-account fold path of
+// personal.account.sync. Forced — the dirty check would skip a clean ladder,
+// which is useless for a verification run.
 const accounts = await db
-  .select()
+  .select({ count: schema.linkedGameAccounts.gameId })
   .from(schema.linkedGameAccounts)
   .where(eq(schema.linkedGameAccounts.gameId, "lol"));
 
@@ -14,8 +16,6 @@ if (accounts.length === 0) {
   process.exit(0);
 }
 
-for (const account of accounts) {
-  await recomputePersonalElo(account);
-}
+await recomputeAllPersonalElo({ force: true });
 
 process.exit(0);

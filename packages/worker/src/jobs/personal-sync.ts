@@ -1,12 +1,25 @@
 import { db, schema } from "@draftgg/db";
-import { eq, and, inArray, gte, sql } from "drizzle-orm";
-import { computeEloSeries, defaultEloConfig, registry, softResetRating, type QueuePort } from "@draftgg/core";
+import { eq, and, asc, desc, count, inArray, gte, sql } from "drizzle-orm";
+import {
+  computeEloSeries,
+  defaultEloConfig,
+  registry,
+  softResetRating,
+  type EloSeedMatch,
+  type QueuePort,
+} from "@draftgg/core";
 import { LOL_ELO_VERSION, LOL_NORMAL_ELO_QUEUE_IDS, lolEloSeasonForTimestamp } from "@draftgg/game-lol";
 
 /** First sync of a newly linked account backfills this many days of matches. */
 const INITIAL_BACKFILL_DAYS = 30;
 /** Overlap with the last sync so matches indexed late by Riot are not missed. */
 const SYNC_OVERLAP_SEC = 3600;
+/**
+ * Max Riot summary calls per sync spent refetching old lobbies. A years-deep
+ * account needs thousands; spreading them over cycles keeps jobs short and
+ * the shared rate-limit budget for fresh-match ingestion.
+ */
+const LOBBY_BACKFILL_CALL_BUDGET = 200;
 
 /**
  * personal.sync — dispatcher: enqueues one personal.account.sync job per
@@ -116,6 +129,7 @@ export async function personalAccountSyncJob(
         items: match.items,
         perks: match.perks,
         itemEvents: match.itemEvents,
+        participants: match.participants,
         stats: match.stats,
         remade: match.remade,
       })
@@ -123,12 +137,82 @@ export async function personalAccountSyncJob(
     ingested++;
   }
 
-  // Pure DB fold, no Riot calls: cheap enough to run on every sync, which is
-  // what self-heals rule edits and re-ladders accounts after backfills.
+  // Lobbies are persisted since v3; fill older matches from the cheapest
+  // source first: another tracked account that already ingested the same
+  // matchId has the identical lobby (one Riot fetch serves every account).
+  // Riot refetch is reserved for what remains, and only when another linked
+  // account exists — with a single account no lobby can ever matter.
   try {
-    await recomputePersonalElo(account);
+    const missing = await db
+      .select({ matchId: schema.personalMatches.matchId })
+      .from(schema.personalMatches)
+      .where(
+        and(
+          eq(schema.personalMatches.puuid, account.puuid),
+          inArray(schema.personalMatches.queueId, [...LOL_NORMAL_ELO_QUEUE_IDS]),
+          eq(schema.personalMatches.remade, false),
+          gte(schema.personalMatches.durationSec, 300),
+          sql`jsonb_array_length(${schema.personalMatches.participants}) = 0`,
+        ),
+      );
+
+    let riotCalls = 0;
+    if (missing.length > 0) {
+      const shared = await db
+        .select({ matchId: schema.personalMatches.matchId, participants: schema.personalMatches.participants })
+        .from(schema.personalMatches)
+        .where(
+          and(
+            inArray(
+              schema.personalMatches.matchId,
+              missing.map((m) => m.matchId),
+            ),
+            sql`jsonb_array_length(${schema.personalMatches.participants}) > 0`,
+          ),
+        );
+      const byMatch = new Map(shared.map((row) => [row.matchId, row.participants]));
+      for (const { matchId } of missing) {
+        const participants = byMatch.get(matchId);
+        if (!participants) continue;
+        await db
+          .update(schema.personalMatches)
+          .set({ participants })
+          .where(and(eq(schema.personalMatches.puuid, account.puuid), eq(schema.personalMatches.matchId, matchId)));
+      }
+
+      const [linkedOthers] = await db
+        .select({ n: count() })
+        .from(schema.linkedGameAccounts)
+        .where(eq(schema.linkedGameAccounts.gameId, "lol"));
+      const refetchable = missing.filter((m) => !byMatch.has(m.matchId));
+      if (Number(linkedOthers.n) > 1) {
+        for (const { matchId } of refetchable) {
+          if (riotCalls >= LOBBY_BACKFILL_CALL_BUDGET) break;
+          const match = await provider.fetchPersonalMatchSummary({ puuid: account.puuid, platform, matchId });
+          await db
+            .update(schema.personalMatches)
+            .set({ participants: match.participants })
+            .where(and(eq(schema.personalMatches.puuid, account.puuid), eq(schema.personalMatches.matchId, matchId)));
+          riotCalls++;
+        }
+      }
+    }
+
+    if (missing.length > 0 || riotCalls > 0) {
+      console.log(
+        `🎯 personal.lobby backfill ${account.gameName}#${account.tagLine}: ${missing.length} missing, ${riotCalls} Riot refetch(es)`,
+      );
+    }
   } catch (err) {
-    console.warn(`⚠️ personal elo recompute failed for ${account.gameName}#${account.tagLine}:`, err);
+    console.warn(`⚠️ lobby backfill failed for ${account.gameName}#${account.tagLine}:`, err);
+  }
+
+  // Global fold, no Riot calls: cheap enough to trigger on every sync, which
+  // is what self-heals rule edits and re-ladders accounts after backfills.
+  try {
+    await recomputeAllPersonalElo();
+  } catch (err) {
+    console.warn("⚠️ personal elo recompute failed:", err);
   }
 
   // Ranked standings refresh: a league-v4 failure must not block the match
@@ -156,38 +240,70 @@ export async function personalAccountSyncJob(
 }
 
 /**
- * Recomputes one account's personal ELO ladder (SR normal games) from zero.
- * Two layers, like real ranked: a hidden MMR (slow, symmetric) and a visible
- * rating that chases it. Seasons are separate series — each folds from a soft
- * reset of the previous season's final MMR, so a better last season means a
- * higher starting base, and only the MMR truly carries over.
+ * Recomputes every lol account's personal ELO ladder (SR normal games) from
+ * zero. Two layers, like real ranked: a hidden MMR (slow, symmetric) and a
+ * visible rating that chases it. Seasons are separate series — each folds from
+ * a soft reset of the previous season's final MMR, so a better last season
+ * means a higher starting base, and only the MMR truly carries over.
  *
- * A pure fold over stored matches — deterministic regardless of ingestion
- * order — so the result is the same whether a match arrives live or in a
- * backfill. Steady-state syncs write nothing: rows are diffed against the
- * stored history first and only missing/changed rows are upserted.
+ * MMRs are mutually dependent (the expected score of A's games uses B's rating
+ * and vice versa, through the persisted lobbies), so the fold runs globally:
+ * accounts in fixed puuid order, iterating to the fixed point. Deterministic,
+ * Riot-free; a steady-state ladder is skipped outright via the dirty check, and
+ * otherwise rows are diffed before upsert, so converged runs write nothing.
  *
- * Exported for recompute-personal-elo-cli (Riot-free verification).
+ * Returns whether a fold actually ran. Exported for
+ * recompute-personal-elo-cli (Riot-free verification).
  */
-export async function recomputePersonalElo(account: {
-  puuid: string;
-  gameId: string;
-  gameName: string;
-  tagLine: string;
-}): Promise<void> {
-  // One ladder per game plugin that defines one; only LoL does today.
-  if (account.gameId !== "lol") return;
+export async function recomputeAllPersonalElo(opts: { force?: boolean } = {}): Promise<boolean> {
+  const accounts = await db
+    .select()
+    .from(schema.linkedGameAccounts)
+    .where(eq(schema.linkedGameAccounts.gameId, "lol"));
+  if (accounts.length === 0) return false;
 
-  const ladderMatches = await db
+  // Cheap dirty check: in steady state the history table mirrors the ladder
+  // (same count, same win tally) at the current version, so the full matches
+  // read + fold can be skipped entirely. Covers insertions, deletions, Riot
+  // win corrections, and version bumps; an unlink enqueues a forced fold.
+  if (!opts.force) {
+    const [matchesSig] = await db
+      .select({
+        n: count(),
+        wins: sql<number>`coalesce(sum(case when ${schema.personalMatches.win} then 1 else 0 end), 0)::int`,
+      })
+      .from(schema.personalMatches)
+      .where(
+        and(
+          inArray(schema.personalMatches.queueId, [...LOL_NORMAL_ELO_QUEUE_IDS]),
+          eq(schema.personalMatches.remade, false),
+          gte(schema.personalMatches.durationSec, 300),
+        ),
+      );
+    const [historySig] = await db
+      .select({
+        n: count(),
+        wins: sql<number>`coalesce(sum(case when ${schema.personalEloHistory.win} then 1 else 0 end), 0)::int`,
+        stale: sql<number>`count(*) filter (where ${schema.personalEloHistory.eloVersion} <> ${LOL_ELO_VERSION})::int`,
+      })
+      .from(schema.personalEloHistory)
+      .where(eq(schema.personalEloHistory.gameId, "lol"));
+    if (matchesSig.n === historySig.n && matchesSig.wins === historySig.wins && historySig.stale === 0) {
+      return false;
+    }
+  }
+
+  const allMatches = await db
     .select({
+      puuid: schema.personalMatches.puuid,
       matchId: schema.personalMatches.matchId,
       playedAt: schema.personalMatches.playedAt,
       win: schema.personalMatches.win,
+      participants: schema.personalMatches.participants,
     })
     .from(schema.personalMatches)
     .where(
       and(
-        eq(schema.personalMatches.puuid, account.puuid),
         inArray(schema.personalMatches.queueId, [...LOL_NORMAL_ELO_QUEUE_IDS]),
         eq(schema.personalMatches.remade, false),
         // Remakes stored before the remade flag existed end short; a real SR
@@ -196,58 +312,131 @@ export async function recomputePersonalElo(account: {
       ),
     );
 
-  const bySeason = new Map<string, { matchId: string; playedAt: number; win: boolean }[]>();
-  for (const m of ladderMatches) {
-    const season = lolEloSeasonForTimestamp(m.playedAt);
-    const list = bySeason.get(season);
-    if (list) list.push(m);
-    else bySeason.set(season, [m]);
-  }
-  const seasons = [...bySeason.keys()].sort();
-
-  const historyRows: (typeof schema.personalEloHistory.$inferInsert)[] = [];
-  const seasonRows: (typeof schema.personalEloSeasons.$inferInsert)[] = [];
-  let prevFinalMmr: number | null = null;
-  for (const season of seasons) {
-    const startRating = prevFinalMmr === null ? defaultEloConfig.startRating : softResetRating(prevFinalMmr);
-    const series = computeEloSeries(bySeason.get(season)!, { ...defaultEloConfig, startRating });
-    prevFinalMmr = series.at(-1)!.mmrAfter;
-
-    for (const entry of series) {
-      historyRows.push({
-        puuid: account.puuid,
-        matchId: entry.matchId,
-        gameId: account.gameId,
-        eloVersion: LOL_ELO_VERSION,
-        season,
-        ratingBefore: entry.ratingBefore,
-        ratingAfter: entry.ratingAfter,
-        delta: entry.delta,
-        kFactor: entry.kFactor,
-        mmrBefore: entry.mmrBefore,
-        mmrAfter: entry.mmrAfter,
-        win: entry.win,
-        gamesPlayed: entry.gamesPlayed,
-        playedAt: entry.playedAt,
-      });
+  const tracked = new Set(accounts.map((a) => a.puuid));
+  const byPuuidSeason = new Map<string, Map<string, EloSeedMatch[]>>();
+  for (const m of allMatches) {
+    if (!tracked.has(m.puuid)) continue; // orphaned rows (mid-unlink)
+    let seasons = byPuuidSeason.get(m.puuid);
+    if (!seasons) {
+      seasons = new Map();
+      byPuuidSeason.set(m.puuid, seasons);
     }
-
-    seasonRows.push({
-      puuid: account.puuid,
-      season,
-      gameId: account.gameId,
-      eloVersion: LOL_ELO_VERSION,
-      startRating,
-      finalRating: series.at(-1)!.ratingAfter,
-      finalMmr: prevFinalMmr,
-      peak: Math.max(...series.map((e) => e.ratingAfter)),
-      games: series.length,
-      wins: series.filter((e) => e.win).length,
-      firstGameAt: series[0].playedAt,
-      lastGameAt: series.at(-1)!.playedAt,
-    });
+    const season = lolEloSeasonForTimestamp(m.playedAt);
+    const list = seasons.get(season);
+    if (list) list.push({ matchId: m.matchId, playedAt: m.playedAt, win: m.win, participants: m.participants });
+    else seasons.set(season, [{ matchId: m.matchId, playedAt: m.playedAt, win: m.win, participants: m.participants }]);
   }
 
+  // Working MMR map, seeded from each puuid's latest committed row — one row
+  // per puuid via DISTINCT ON instead of reading the whole history table.
+  const committed = await db
+    .selectDistinctOn([schema.personalEloHistory.puuid], {
+      puuid: schema.personalEloHistory.puuid,
+      mmrAfter: schema.personalEloHistory.mmrAfter,
+    })
+    .from(schema.personalEloHistory)
+    .orderBy(
+      schema.personalEloHistory.puuid,
+      desc(schema.personalEloHistory.season),
+      desc(schema.personalEloHistory.gamesPlayed),
+    );
+  const working = new Map<string, number>();
+  for (const row of committed) working.set(row.puuid, row.mmrAfter);
+
+  const sortedAccounts = [...accounts].sort((a, b) => (a.puuid < b.puuid ? -1 : 1));
+  type LadderRows = {
+    historyRows: (typeof schema.personalEloHistory.$inferInsert)[];
+    seasonRows: (typeof schema.personalEloSeasons.$inferInsert)[];
+  };
+  const folded = new Map<string, LadderRows>();
+
+  const foldPass = (): number => {
+    const before = new Map(working);
+    let maxShift = 0;
+    for (const account of sortedAccounts) {
+      const seasons = byPuuidSeason.get(account.puuid);
+      if (!seasons) {
+        folded.set(account.puuid, { historyRows: [], seasonRows: [] });
+        continue;
+      }
+
+      const historyRows: LadderRows["historyRows"] = [];
+      const seasonRows: LadderRows["seasonRows"] = [];
+      let prevFinalMmr: number | null = null;
+      for (const season of [...seasons.keys()].sort()) {
+        const startRating = prevFinalMmr === null ? defaultEloConfig.startRating : softResetRating(prevFinalMmr);
+        const series = computeEloSeries(seasons.get(season)!, { ...defaultEloConfig, startRating }, {
+          ownerPuuid: account.puuid,
+          mmrOf: (puuid) => working.get(puuid),
+        });
+        prevFinalMmr = series.at(-1)!.mmrAfter;
+
+        for (const entry of series) {
+          historyRows.push({
+            puuid: account.puuid,
+            matchId: entry.matchId,
+            gameId: account.gameId,
+            eloVersion: LOL_ELO_VERSION,
+            season,
+            ratingBefore: entry.ratingBefore,
+            ratingAfter: entry.ratingAfter,
+            delta: entry.delta,
+            kFactor: entry.kFactor,
+            mmrBefore: entry.mmrBefore,
+            mmrAfter: entry.mmrAfter,
+            win: entry.win,
+            gamesPlayed: entry.gamesPlayed,
+            playedAt: entry.playedAt,
+          });
+        }
+
+        seasonRows.push({
+          puuid: account.puuid,
+          season,
+          gameId: account.gameId,
+          eloVersion: LOL_ELO_VERSION,
+          startRating,
+          finalRating: series.at(-1)!.ratingAfter,
+          finalMmr: prevFinalMmr,
+          peak: Math.max(...series.map((e) => e.ratingAfter)),
+          games: series.length,
+          wins: series.filter((e) => e.win).length,
+          firstGameAt: series[0].playedAt,
+          lastGameAt: series.at(-1)!.playedAt,
+        });
+      }
+
+      folded.set(account.puuid, { historyRows, seasonRows });
+      const lastSeason = seasonRows.at(-1);
+      if (lastSeason) working.set(account.puuid, lastSeason.finalMmr);
+    }
+    for (const [puuid, mmr] of working) {
+      const prev = before.get(puuid);
+      if (prev !== undefined) maxShift = Math.max(maxShift, Math.abs(mmr - prev));
+    }
+    return maxShift;
+  };
+
+  // Iterate to the fixed point: at steady state the committed ratings already
+  // satisfy the fold, so the first pass shifts nothing and the run stays
+  // write-free. Fresh lobbies converge within a few passes (K is small).
+  for (let pass = 0; pass < 10; pass++) {
+    if (foldPass() <= 0.01) break;
+  }
+
+  for (const account of sortedAccounts) {
+    const { historyRows, seasonRows } = folded.get(account.puuid)!;
+    await writeLadder(account, historyRows, seasonRows);
+  }
+  return true;
+}
+
+/** Diffs a folded ladder against the stored rows and persists only changes. */
+async function writeLadder(
+  account: { puuid: string; gameId: string; gameName: string; tagLine: string },
+  historyRows: (typeof schema.personalEloHistory.$inferInsert)[],
+  seasonRows: (typeof schema.personalEloSeasons.$inferInsert)[],
+): Promise<void> {
   const existing = await db
     .select({
       matchId: schema.personalEloHistory.matchId,
