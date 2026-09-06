@@ -177,13 +177,17 @@ deliberately excluded here — loaded per match on demand, see below.
 
 **`GET /api/me/elo`** → `{ ladders: [...] }` · **auth required**
 Query: `gameId?` (default `lol`), `historyLimit?` (default 200, max 1000). One ladder per linked
-account that has at least one ladder game: `{ puuid, gameName, tagLine, platform, rating, tier,
-games, wins, losses, history }`. `rating` is the current personal ELO (the last row's
-`ratingAfter`), `tier` its cosmetic Riot-style tier (`eloTierForRating`), and `history` is the
-capped, chronological per-game series (`matchId, playedAt, ratingAfter, delta, win`) for charts.
-The ladder covers Summoner's Rift normal games only — queueIds 400/430/490, remakes and games
-under 5 min excluded (`packages/game-lol/src/riot/personal-elo.ts`); ranked, ARAM and other
-modes never move it.
+account that has at least one ladder game. The ladder is two-layer, like real ranked: a visible
+**rating** (LP-like, season-scoped) and a hidden **MMR** it chases. Per ladder:
+`{ puuid, gameName, tagLine, platform, season, rating, mmr, tier, peak, streak: {type, count},
+games, wins, losses, history, seasons }`. `season` is the UTC year of the latest game; `rating`/
+`mmr`/`peak` are the latest row and the current-season max; `tier` is the rating's cosmetic
+Riot-style tier (`eloTierForRating`); `history` is the capped chronological per-game series
+(`matchId, playedAt, season, ratingAfter, delta, mmrAfter, win`); `seasons` is the archive — one
+row per past/current season with `startRating` (the soft-reset value it started from),
+`finalRating`, `finalMmr`, `peak`, games and W/L. The ladder covers Summoner's Rift normal games
+only — queueIds 400/430/490, remakes and games under 5 min excluded
+(`packages/game-lol/src/riot/personal-elo.ts`); ranked, ARAM and other modes never move it.
 
 **`GET /api/me/matches/:matchId`** → `{ match: { items, perks, itemEvents } }` · **auth required**
 Build tab data for one of the caller's matches. Matches synced before item events existed have

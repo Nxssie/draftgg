@@ -62,9 +62,11 @@ merge rather than a rewrite.
 **Personal play.** `linked_game_accounts` (a user's own Riot account, keyed by puuid) →
 `personal_matches` (their matches, rated with `computePersonalMatchRating`) → `ranked_standings`
 (a per-queue ladder snapshot: tier/division/LP, refreshed on every account sync) — the data behind
-the public per-queue ranked leaderboard. Alongside it, `personal_elo_history` is a versioned
-personal ELO ladder over SR normal games (400/430/490, remakes excluded), recomputed from zero on
-every account sync by a pure fold (`computeEloSeries` in core) and displayed with cosmetic Riot
+the public per-queue ranked leaderboard. Alongside it, `personal_elo_history` +
+`personal_elo_seasons` are a two-layer personal ELO ladder over SR normal games (400/430/490,
+remakes excluded) — a hidden MMR and a visible rating that chases it, recomputed from zero on
+every account sync by a pure fold (`computeEloSeries` in core), season-scoped (UTC year) with
+Riot-style soft resets between seasons and a per-season archive, displayed with cosmetic Riot
 tier names (`eloTierForRating`) — normal games standing in for ranked, without touching real MMR.
 
 Two conventions worth internalising:

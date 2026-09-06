@@ -265,14 +265,22 @@ client self-throttles to ~1 request / 1.5 s process-wide to stay under personal-
 advances when the job completes, which is why a freshly linked account shows "first sync pending"
 for the whole duration of its backfill.
 
-Each account sync also **recomputes the personal ELO ladder** (`personal_elo_history`): a pure,
-Riot-free fold (`computeEloSeries`, `packages/core/src/elo.ts`) over the account's stored SR
-normal games (queueIds 400/430/490, remakes and sub-5-minute games excluded), ordered by
-`(playedAt, matchId)` — so the result is identical whether a match arrived live or in a backfill.
-It runs on every sync unconditionally (that is what self-heals rule edits and backfills), but
-diffs against the stored rows first, so a steady-state sync writes nothing. Rows carry
-`eloVersion` (`LOL_ELO_VERSION`); bumping it re-ladders every account from zero and drops
-superseded rows. The current rating is always the row with the highest `gamesPlayed`.
+Each account sync also **recomputes the personal ELO ladder** (`personal_elo_history` +
+`personal_elo_seasons`): a pure, Riot-free fold (`computeEloSeries`, `packages/core/src/elo.ts`)
+over the account's stored SR normal games (queueIds 400/430/490, remakes and sub-5-minute games
+excluded). The math is two-layer, mirroring real ranked: a hidden **MMR** (slow, symmetric) and a
+visible **rating** whose per-game delta is modulated by the MMR↔rating gap — wins amplified and
+losses damped while the rating sits below the MMR, the reverse above it — so the rating chases the
+MMR and plateaus at it instead of oscillating back down. Seasons are separate series (UTC-year
+keys, `lolEloSeasonForTimestamp`): each season folds from a soft reset of the previous season's
+final MMR (`startRating + (finalMmr − startRating) × 0.5`, Riot-style), so a better last season
+means a higher starting base, and every season gets an archive row (start/final/peak/W-L).
+Games are ordered by `(playedAt, matchId)`, so the result is identical whether a match arrived
+live or in a backfill. The recompute runs on every sync unconditionally (that is what self-heals
+rule edits and backfills), but diffs against the stored rows first, so a steady-state sync writes
+nothing. Rows carry `eloVersion` (`LOL_ELO_VERSION`, 2 as of the two-layer change); bumping it
+re-ladders every account from zero and drops superseded rows. The current rating is always the row
+with the highest `(season, gamesPlayed)`.
 
 Each account sync also refreshes the account's **ranked standings** (`ranked_standings`): it asks the
 provider for the current league entries (league-v4, platform-routed — one extra request per account)
