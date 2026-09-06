@@ -146,21 +146,35 @@ meRoutes.get("/api/me/elo", async (c) => {
     gameName: string;
     tagLine: string;
     platform: string;
+    season: string;
     rating: number;
+    mmr: number;
     tier: string;
+    peak: number;
+    streak: { type: "W" | "L"; count: number };
     games: number;
     wins: number;
     losses: number;
-    history: { matchId: string; playedAt: number; ratingAfter: number; delta: number; win: boolean }[];
+    history: { matchId: string; playedAt: number; season: string; ratingAfter: number; delta: number; mmrAfter: number; win: boolean }[];
+    seasons: {
+      season: string;
+      startRating: number;
+      finalRating: number;
+      finalMmr: number;
+      peak: number;
+      games: number;
+      wins: number;
+      losses: number;
+    }[];
   }[] = [];
   for (const account of accounts) {
-    // gamesPlayed is monotonic per ladder, so the latest row needs no
-    // playedAt/matchId tiebreaker and is independent of text collation.
+    // Season DESC, then gamesPlayed DESC (per-season counter): the latest row
+    // needs no playedAt/matchId tiebreaker and is independent of collation.
     const [latest] = await db
       .select()
       .from(schema.personalEloHistory)
       .where(eq(schema.personalEloHistory.puuid, account.puuid))
-      .orderBy(desc(schema.personalEloHistory.gamesPlayed))
+      .orderBy(desc(schema.personalEloHistory.season), desc(schema.personalEloHistory.gamesPlayed))
       .limit(1);
     if (!latest) continue;
 
@@ -172,18 +186,46 @@ meRoutes.get("/api/me/elo", async (c) => {
       .from(schema.personalEloHistory)
       .where(eq(schema.personalEloHistory.puuid, account.puuid));
 
+    const [seasonPeak] = await db
+      .select({ peak: sql<number>`max(${schema.personalEloHistory.ratingAfter})` })
+      .from(schema.personalEloHistory)
+      .where(and(eq(schema.personalEloHistory.puuid, account.puuid), eq(schema.personalEloHistory.season, latest.season)));
+
+    const seasonArchive = await db
+      .select()
+      .from(schema.personalEloSeasons)
+      .where(eq(schema.personalEloSeasons.puuid, account.puuid))
+      .orderBy(desc(schema.personalEloSeasons.season));
+
     const history = await db
       .select({
         matchId: schema.personalEloHistory.matchId,
         playedAt: schema.personalEloHistory.playedAt,
+        season: schema.personalEloHistory.season,
         ratingAfter: schema.personalEloHistory.ratingAfter,
         delta: schema.personalEloHistory.delta,
+        mmrAfter: schema.personalEloHistory.mmrAfter,
         win: schema.personalEloHistory.win,
       })
       .from(schema.personalEloHistory)
       .where(eq(schema.personalEloHistory.puuid, account.puuid))
-      .orderBy(desc(schema.personalEloHistory.gamesPlayed))
+      .orderBy(desc(schema.personalEloHistory.season), desc(schema.personalEloHistory.gamesPlayed))
       .limit(historyLimit);
+
+    // Current W/L streak: trailing same-result games within the latest season.
+    // Runs on the chronological list (after the reverse below), so the walk
+    // starts at the newest game.
+    history.reverse();
+    let streakType: "W" | "L" | null = null;
+    let streakCount = 0;
+    for (let i = history.length - 1; i >= 0; i--) {
+      const h = history[i];
+      if (h.season !== latest.season) break;
+      const type = h.win ? "W" : "L";
+      if (streakType === null) streakType = type;
+      if (type !== streakType) break;
+      streakCount++;
+    }
 
     const games = Number(totals.games);
     const wins = Number(totals.wins);
@@ -192,13 +234,26 @@ meRoutes.get("/api/me/elo", async (c) => {
       gameName: account.gameName,
       tagLine: account.tagLine,
       platform: account.platform,
+      season: latest.season,
       rating: latest.ratingAfter,
+      mmr: latest.mmrAfter,
       tier: eloTierForRating(latest.ratingAfter),
+      peak: Number(seasonPeak.peak),
+      streak: { type: streakType ?? "W", count: streakCount },
       games,
       wins,
       losses: games - wins,
-      // Chronological for charting; capped to the latest historyLimit games.
-      history: history.reverse(),
+      history,
+      seasons: seasonArchive.map((s) => ({
+        season: s.season,
+        startRating: s.startRating,
+        finalRating: s.finalRating,
+        finalMmr: s.finalMmr,
+        peak: s.peak,
+        games: s.games,
+        wins: s.wins,
+        losses: s.games - s.wins,
+      })),
     });
   }
 
