@@ -187,7 +187,10 @@ Riot-style tier (`eloTierForRating`); `history` is the capped chronological per-
 row per past/current season with `startRating` (the soft-reset value it started from),
 `finalRating`, `finalMmr`, `peak`, games and W/L. The ladder covers Summoner's Rift normal games
 only — queueIds 400/430/490, remakes and games under 5 min excluded
-(`packages/game-lol/src/riot/personal-elo.ts`); ranked, ARAM and other modes never move it.
+(`packages/game-lol/src/riot/personal-elo.ts`); ranked, ARAM and other modes never move it. The
+hidden MMR is opponent-aware: lobbies are persisted on each match and tracked accounts' ratings
+shift the expected score (untracked seats shrink to the owner's rating), so beating a tracked
+higher-rated player pays more than blind ±K.
 
 **`GET /api/me/matches/:matchId`** → `{ match: { items, perks, itemEvents } }` · **auth required**
 Build tab data for one of the caller's matches. Matches synced before item events existed have
