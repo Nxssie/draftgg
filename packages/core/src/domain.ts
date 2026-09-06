@@ -399,6 +399,8 @@ export interface PersonalMatch {
   perks: Record<string, unknown>;
   /** Item purchases in chronological order; t = seconds from game start. */
   itemEvents: { t: number; itemId: number }[];
+  /** Everyone in the game (allies and enemies), for cross-account ELO. */
+  participants: { puuid: string; teamId: number }[];
   stats: Record<string, unknown>;
 }
 

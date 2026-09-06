@@ -140,6 +140,14 @@ describe("mapPersonalMatch", () => {
     expect(mapPersonalMatch(PUUID, matchDto()).remade).toBe(false);
   });
 
+  test("maps the whole lobby for cross-account elo", () => {
+    const m = mapPersonalMatch(PUUID, matchDto());
+    expect(m.participants).toEqual([
+      { puuid: "other-puuid", teamId: 100 },
+      { puuid: PUUID, teamId: 100 },
+    ]);
+  });
+
   test("throws when the puuid is not a participant", () => {
     expect(() => mapPersonalMatch("missing-puuid", matchDto())).toThrow("not a participant");
   });
