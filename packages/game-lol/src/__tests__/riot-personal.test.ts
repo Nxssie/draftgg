@@ -134,6 +134,12 @@ describe("mapPersonalMatch", () => {
     expect(m.playedAt).toBe(Math.floor((1_700_000_000_000 + 1_745_000) / 1000));
   });
 
+  test("flags a remake via gameEndedInEarlySurrender", () => {
+    const m = mapPersonalMatch(PUUID, matchDto({ participants: [participant({ gameEndedInEarlySurrender: true })] }));
+    expect(m.remade).toBe(true);
+    expect(mapPersonalMatch(PUUID, matchDto()).remade).toBe(false);
+  });
+
   test("throws when the puuid is not a participant", () => {
     expect(() => mapPersonalMatch("missing-puuid", matchDto())).toThrow("not a participant");
   });
