@@ -1,6 +1,7 @@
 import { db, schema } from "@draftgg/db";
-import { eq, and, inArray, gte } from "drizzle-orm";
-import { registry, type QueuePort } from "@draftgg/core";
+import { eq, and, inArray, gte, sql } from "drizzle-orm";
+import { computeEloSeries, registry, type QueuePort } from "@draftgg/core";
+import { LOL_ELO_VERSION, LOL_NORMAL_ELO_QUEUE_IDS } from "@draftgg/game-lol";
 
 /** First sync of a newly linked account backfills this many days of matches. */
 const INITIAL_BACKFILL_DAYS = 30;
@@ -116,9 +117,18 @@ export async function personalAccountSyncJob(
         perks: match.perks,
         itemEvents: match.itemEvents,
         stats: match.stats,
+        remade: match.remade,
       })
       .onConflictDoNothing();
     ingested++;
+  }
+
+  // Pure DB fold, no Riot calls: cheap enough to run on every sync, which is
+  // what self-heals rule edits and re-ladders accounts after backfills.
+  try {
+    await recomputePersonalElo(account);
+  } catch (err) {
+    console.warn(`⚠️ personal elo recompute failed for ${account.gameName}#${account.tagLine}:`, err);
   }
 
   // Ranked standings refresh: a league-v4 failure must not block the match
@@ -142,6 +152,110 @@ export async function personalAccountSyncJob(
 
   console.log(
     `🎯 personal.account.sync ${account.gameName}#${account.tagLine} (${platform}): ${ingested} new match(es) of ${matchIds.length}`,
+  );
+}
+
+/**
+ * Recomputes one account's personal ELO ladder (SR normal games) from zero.
+ * A pure fold over stored matches — deterministic regardless of ingestion
+ * order — so the result is the same whether a match arrives live or in a
+ * backfill. Steady-state syncs write nothing: rows are diffed against the
+ * stored history and only missing/changed rows are upserted.
+ *
+ * Exported for recompute-personal-elo-cli (Riot-free verification).
+ */
+export async function recomputePersonalElo(account: {
+  puuid: string;
+  gameId: string;
+  gameName: string;
+  tagLine: string;
+}): Promise<void> {
+  // One ladder per game plugin that defines one; only LoL does today.
+  if (account.gameId !== "lol") return;
+
+  const ladderMatches = await db
+    .select({
+      matchId: schema.personalMatches.matchId,
+      playedAt: schema.personalMatches.playedAt,
+      win: schema.personalMatches.win,
+    })
+    .from(schema.personalMatches)
+    .where(
+      and(
+        eq(schema.personalMatches.puuid, account.puuid),
+        inArray(schema.personalMatches.queueId, [...LOL_NORMAL_ELO_QUEUE_IDS]),
+        eq(schema.personalMatches.remade, false),
+        // Remakes stored before the remade flag existed end short; a real SR
+        // game never finishes under five minutes.
+        gte(schema.personalMatches.durationSec, 300),
+      ),
+    );
+
+  const series = computeEloSeries(ladderMatches);
+  const seriesIds = new Set(series.map((entry) => entry.matchId));
+
+  const existing = await db
+    .select({
+      matchId: schema.personalEloHistory.matchId,
+      ratingAfter: schema.personalEloHistory.ratingAfter,
+      eloVersion: schema.personalEloHistory.eloVersion,
+    })
+    .from(schema.personalEloHistory)
+    .where(eq(schema.personalEloHistory.puuid, account.puuid));
+
+  const staleIds = existing
+    .filter((row) => !seriesIds.has(row.matchId) || row.eloVersion !== LOL_ELO_VERSION)
+    .map((row) => row.matchId);
+  if (staleIds.length > 0) {
+    await db
+      .delete(schema.personalEloHistory)
+      .where(and(eq(schema.personalEloHistory.puuid, account.puuid), inArray(schema.personalEloHistory.matchId, staleIds)));
+  }
+
+  const existingByMatch = new Map(existing.map((row) => [row.matchId, row]));
+  const changed = series.filter((entry) => {
+    const prev = existingByMatch.get(entry.matchId);
+    return !prev || prev.eloVersion !== LOL_ELO_VERSION || prev.ratingAfter !== entry.ratingAfter;
+  });
+
+  // Chunked so a years-deep backfill stays under pg's parameter limit.
+  const CHUNK = 500;
+  for (let i = 0; i < changed.length; i += CHUNK) {
+    await db
+      .insert(schema.personalEloHistory)
+      .values(
+        changed.slice(i, i + CHUNK).map((entry) => ({
+          puuid: account.puuid,
+          matchId: entry.matchId,
+          gameId: account.gameId,
+          eloVersion: LOL_ELO_VERSION,
+          ratingBefore: entry.ratingBefore,
+          ratingAfter: entry.ratingAfter,
+          delta: entry.delta,
+          kFactor: entry.kFactor,
+          win: entry.win,
+          gamesPlayed: entry.gamesPlayed,
+          playedAt: entry.playedAt,
+        })),
+      )
+      .onConflictDoUpdate({
+        target: [schema.personalEloHistory.puuid, schema.personalEloHistory.matchId],
+        set: {
+          eloVersion: sql`excluded.elo_version`,
+          ratingBefore: sql`excluded.rating_before`,
+          ratingAfter: sql`excluded.rating_after`,
+          delta: sql`excluded.delta`,
+          kFactor: sql`excluded.k_factor`,
+          win: sql`excluded.win`,
+          gamesPlayed: sql`excluded.games_played`,
+          playedAt: sql`excluded.played_at`,
+        },
+      });
+  }
+
+  const current = series.at(-1);
+  console.log(
+    `🎯 personal.elo ${account.gameName}#${account.tagLine}: ${series.length} ladder game(s), rating ${current ? current.ratingAfter : "n/a"} (${changed.length} row(s) written)`,
   );
 }
 

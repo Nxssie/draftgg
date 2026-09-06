@@ -338,6 +338,7 @@ export function buildAdminRoutes(queue: QueuePort): Hono {
     const ghost = user?.discordId === null;
 
     await db.delete(schema.personalMatches).where(eq(schema.personalMatches.puuid, account.puuid));
+    await db.delete(schema.personalEloHistory).where(eq(schema.personalEloHistory.puuid, account.puuid));
     await db.delete(schema.rankedStandings).where(eq(schema.rankedStandings.puuid, account.puuid));
     await db.delete(schema.rankedLpHistory).where(eq(schema.rankedLpHistory.puuid, account.puuid));
     await db
