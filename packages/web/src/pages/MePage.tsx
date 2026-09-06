@@ -26,41 +26,75 @@ type LinkedAccount = {
 
 type PersonalMatch = MatchHistoryMatch & { puuid: string };
 
-type EloHistoryPoint = { matchId: string; playedAt: number; ratingAfter: number; delta: number; win: boolean };
+type EloHistoryPoint = {
+  matchId: string;
+  playedAt: number;
+  season: string;
+  ratingAfter: number;
+  delta: number;
+  mmrAfter: number;
+  win: boolean;
+};
+
+type EloSeasonSummary = {
+  season: string;
+  startRating: number;
+  finalRating: number;
+  finalMmr: number;
+  peak: number;
+  games: number;
+  wins: number;
+  losses: number;
+};
 
 type EloLadder = {
   puuid: string;
   gameName: string;
   tagLine: string;
   platform: string;
+  season: string;
   rating: number;
+  mmr: number;
   tier: string;
+  peak: number;
+  streak: { type: "W" | "L"; count: number };
   games: number;
   wins: number;
   losses: number;
   history: EloHistoryPoint[];
+  seasons: EloSeasonSummary[];
 };
 
-/** Rating evolution over the ladder's (latest) games, newest on the right. */
+/** Rating (solid) vs the hidden MMR it chases (dashed), newest on the right. */
 function EloSparkline({ history }: { history: EloHistoryPoint[] }) {
   if (history.length < 2) return null;
 
-  const values = history.map((h) => h.ratingAfter);
+  const values = history.flatMap((h) => [h.ratingAfter, h.mmrAfter]);
   const min = Math.min(...values);
   const max = Math.max(...values);
   const span = max - min || 1;
   const W = 240;
   const H = 56;
   const PAD = 3;
-  const points = values
-    .map((v, i) => `${(i / (values.length - 1)) * W},${H - PAD - ((v - min) / span) * (H - PAD * 2)}`)
-    .join(" ");
-  const [lastX, lastY] = points.split(" ").at(-1)!.split(",");
+  const y = (v: number) => H - PAD - ((v - min) / span) * (H - PAD * 2);
+  const line = (pick: (h: EloHistoryPoint) => number) =>
+    history.map((h, i) => `${(i / (history.length - 1)) * W},${y(pick(h))}`).join(" ");
+  const ratingPoints = line((h) => h.ratingAfter);
+  const [lastX, lastY] = ratingPoints.split(" ").at(-1)!.split(",");
 
   return (
     <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="h-14 w-full text-secondary">
       <polyline
-        points={points}
+        points={line((h) => h.mmrAfter)}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1"
+        strokeDasharray="3 3"
+        opacity="0.55"
+        vectorEffect="non-scaling-stroke"
+      />
+      <polyline
+        points={ratingPoints}
         fill="none"
         stroke="currentColor"
         strokeWidth="1.5"
@@ -76,12 +110,13 @@ function EloSparkline({ history }: { history: EloHistoryPoint[] }) {
 function EloLadderCard({ ladder }: { ladder: EloLadder }) {
   const tierColor = TIER_COLORS[ladder.tier.toUpperCase()] ?? "rgba(190,197,204,0.5)";
   const winRate = ladder.games > 0 ? Math.round((ladder.wins / ladder.games) * 100) : 0;
+  const pastSeasons = ladder.seasons.filter((s) => s.season !== ladder.season);
 
   return (
     <div className="rounded-2xl border border-line bg-surface p-6">
       <div className="flex items-baseline justify-between gap-4">
         <div>
-          <p className="eyebrow">Personal Ladder · Normal Games</p>
+          <p className="eyebrow">Personal Ladder · Season {ladder.season}</p>
           <div className="mt-1.5 flex items-baseline gap-3">
             <span className="text-[28px] font-mono font-semibold leading-none text-foreground">
               {Math.round(ladder.rating)}
@@ -89,18 +124,49 @@ function EloLadderCard({ ladder }: { ladder: EloLadder }) {
             <span className="text-[13px] font-semibold uppercase tracking-wide" style={{ color: tierColor }}>
               {ladder.tier}
             </span>
+            <span
+              className="text-[13px] font-mono"
+              title="Hidden MMR — the visible rating chases it, like real ranked LP"
+            >
+              <span className="text-fg-subtle">mmr</span> {Math.round(ladder.mmr)}
+            </span>
           </div>
         </div>
-        <p className="text-label text-fg-subtle">
-          {ladder.wins}W {ladder.losses}L · {winRate}%
-        </p>
+        <div className="text-right">
+          <p className="text-label text-fg-subtle">
+            {ladder.wins}W {ladder.losses}L · {winRate}%
+          </p>
+          <p className="mt-0.5 text-label font-mono text-fg-faint">
+            peak {Math.round(ladder.peak)}
+            {ladder.streak.count > 1 && (
+              <span style={{ color: ladder.streak.type === "W" ? "#4ade80" : "#f87171" }}>
+                {" "}
+                · {ladder.streak.type}
+                {ladder.streak.count}
+              </span>
+            )}
+          </p>
+        </div>
       </div>
       <div className="mt-4">
         <EloSparkline history={ladder.history} />
       </div>
       <p className="mt-2 text-[11px] text-fg-faint">
-        ELO over Normal Draft / Blind / Quickplay — tracked here, your real MMR is untouched.
+        Solid: rating · dashed: MMR — Normal Draft / Blind / Quickplay only, your real MMR is untouched.
+        Each season starts from a soft reset of your final MMR, so a good last season means a higher start.
       </p>
+      {pastSeasons.length > 0 && (
+        <div className="mt-3 flex flex-wrap gap-2 border-t border-line pt-3">
+          {pastSeasons.map((s) => (
+            <div key={s.season} className="rounded-lg border border-line bg-secondary-tint px-2.5 py-1.5">
+              <p className="text-[11px] font-semibold text-foreground">Season {s.season}</p>
+              <p className="mt-0.5 text-[10px] font-mono text-fg-subtle">
+                {Math.round(s.finalRating)} · peak {Math.round(s.peak)} · {s.wins}W {s.losses}L
+              </p>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
