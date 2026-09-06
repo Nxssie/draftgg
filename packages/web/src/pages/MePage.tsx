@@ -3,6 +3,7 @@ import { MatchHistoryRow, QUEUE_FILTER_OPTIONS, type MatchHistoryMatch, type Que
 import { useDdragonVersion } from "@/components/RiotIcons";
 import { formatRelative } from "@/lib/format";
 import { PLATFORMS } from "@/lib/riot";
+import { TIER_COLORS } from "@/lib/tiers";
 import { PageHeader } from "@/components/PageHeader";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
@@ -24,6 +25,85 @@ type LinkedAccount = {
 };
 
 type PersonalMatch = MatchHistoryMatch & { puuid: string };
+
+type EloHistoryPoint = { matchId: string; playedAt: number; ratingAfter: number; delta: number; win: boolean };
+
+type EloLadder = {
+  puuid: string;
+  gameName: string;
+  tagLine: string;
+  platform: string;
+  rating: number;
+  tier: string;
+  games: number;
+  wins: number;
+  losses: number;
+  history: EloHistoryPoint[];
+};
+
+/** Rating evolution over the ladder's (latest) games, newest on the right. */
+function EloSparkline({ history }: { history: EloHistoryPoint[] }) {
+  if (history.length < 2) return null;
+
+  const values = history.map((h) => h.ratingAfter);
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = max - min || 1;
+  const W = 240;
+  const H = 56;
+  const PAD = 3;
+  const points = values
+    .map((v, i) => `${(i / (values.length - 1)) * W},${H - PAD - ((v - min) / span) * (H - PAD * 2)}`)
+    .join(" ");
+  const [lastX, lastY] = points.split(" ").at(-1)!.split(",");
+
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="h-14 w-full text-secondary">
+      <polyline
+        points={points}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+        strokeLinecap="round"
+        vectorEffect="non-scaling-stroke"
+      />
+      <circle cx={lastX} cy={lastY} r="2.5" fill="currentColor" />
+    </svg>
+  );
+}
+
+function EloLadderCard({ ladder }: { ladder: EloLadder }) {
+  const tierColor = TIER_COLORS[ladder.tier.toUpperCase()] ?? "rgba(190,197,204,0.5)";
+  const winRate = ladder.games > 0 ? Math.round((ladder.wins / ladder.games) * 100) : 0;
+
+  return (
+    <div className="rounded-2xl border border-line bg-surface p-6">
+      <div className="flex items-baseline justify-between gap-4">
+        <div>
+          <p className="eyebrow">Personal Ladder · Normal Games</p>
+          <div className="mt-1.5 flex items-baseline gap-3">
+            <span className="text-[28px] font-mono font-semibold leading-none text-foreground">
+              {Math.round(ladder.rating)}
+            </span>
+            <span className="text-[13px] font-semibold uppercase tracking-wide" style={{ color: tierColor }}>
+              {ladder.tier}
+            </span>
+          </div>
+        </div>
+        <p className="text-label text-fg-subtle">
+          {ladder.wins}W {ladder.losses}L · {winRate}%
+        </p>
+      </div>
+      <div className="mt-4">
+        <EloSparkline history={ladder.history} />
+      </div>
+      <p className="mt-2 text-[11px] text-fg-faint">
+        ELO over Normal Draft / Blind / Quickplay — tracked here, your real MMR is untouched.
+      </p>
+    </div>
+  );
+}
 
 const MATCHES_PAGE_SIZE = 20;
 
@@ -108,6 +188,7 @@ export function MePage() {
   const [authChecked, setAuthChecked] = useState(false);
   const [loggedIn, setLoggedIn] = useState(false);
   const [accounts, setAccounts] = useState<LinkedAccount[]>([]);
+  const [ladders, setLadders] = useState<EloLadder[]>([]);
   const [matches, setMatches] = useState<PersonalMatch[]>([]);
   const [matchesLoading, setMatchesLoading] = useState(true);
   const [matchesHasMore, setMatchesHasMore] = useState(false);
@@ -139,6 +220,10 @@ export function MePage() {
     fetch("/api/me/game-accounts", { credentials: "include" })
       .then((r) => r.json())
       .then((data) => setAccounts(data.accounts ?? []))
+      .catch(() => {});
+    fetch("/api/me/elo", { credentials: "include" })
+      .then((r) => r.json())
+      .then((data) => setLadders(data.ladders ?? []))
       .catch(() => {});
     loadMatches();
   }, [loadMatches]);
@@ -204,6 +289,11 @@ export function MePage() {
   return (
     <div className="space-y-8">
       <PageHeader eyebrow="Solo Queue" title="My Matches" />
+
+      {/* Personal ELO ladder over normal games */}
+      {ladders.map((ladder) => (
+        <EloLadderCard key={ladder.puuid} ladder={ladder} />
+      ))}
 
       {/* Linked accounts */}
       {accounts.length > 0 && (
