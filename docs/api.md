@@ -169,10 +169,21 @@ Query: `gameId?` (default `lol`), `limit?` (default 20, max 100), `offset?`, `qu
 normals/ARAM). The caller's personal matches across all their linked accounts for that game,
 newest first. Each match carries K/D/A, champion, patch, a `stats` JSONB
 (cs/vision/gold/damage/wards/level) and, for `lol`, a heuristic 0-10 `rating`
-(`packages/game-lol/src/riot/personal-rating.ts`). `hasMore` is whether a further page exists
-(fetched via `offset += limit`), so the client can show/hide a "load more" control without a
-separate count query. Items/runes/purchase timeline are deliberately excluded here — loaded per
-match on demand, see below.
+(`packages/game-lol/src/riot/personal-rating.ts`). Ladder-eligible normal games also carry
+`eloAfter`/`eloDelta` (the personal ELO ladder, below); `null` for matches outside it. `hasMore`
+is whether a further page exists (fetched via `offset += limit`), so the client can show/hide a
+"load more" control without a separate count query. Items/runes/purchase timeline are
+deliberately excluded here — loaded per match on demand, see below.
+
+**`GET /api/me/elo`** → `{ ladders: [...] }` · **auth required**
+Query: `gameId?` (default `lol`), `historyLimit?` (default 200, max 1000). One ladder per linked
+account that has at least one ladder game: `{ puuid, gameName, tagLine, platform, rating, tier,
+games, wins, losses, history }`. `rating` is the current personal ELO (the last row's
+`ratingAfter`), `tier` its cosmetic Riot-style tier (`eloTierForRating`), and `history` is the
+capped, chronological per-game series (`matchId, playedAt, ratingAfter, delta, win`) for charts.
+The ladder covers Summoner's Rift normal games only — queueIds 400/430/490, remakes and games
+under 5 min excluded (`packages/game-lol/src/riot/personal-elo.ts`); ranked, ARAM and other
+modes never move it.
 
 **`GET /api/me/matches/:matchId`** → `{ match: { items, perks, itemEvents } }` · **auth required**
 Build tab data for one of the caller's matches. Matches synced before item events existed have

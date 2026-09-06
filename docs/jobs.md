@@ -265,6 +265,15 @@ client self-throttles to ~1 request / 1.5 s process-wide to stay under personal-
 advances when the job completes, which is why a freshly linked account shows "first sync pending"
 for the whole duration of its backfill.
 
+Each account sync also **recomputes the personal ELO ladder** (`personal_elo_history`): a pure,
+Riot-free fold (`computeEloSeries`, `packages/core/src/elo.ts`) over the account's stored SR
+normal games (queueIds 400/430/490, remakes and sub-5-minute games excluded), ordered by
+`(playedAt, matchId)` — so the result is identical whether a match arrived live or in a backfill.
+It runs on every sync unconditionally (that is what self-heals rule edits and backfills), but
+diffs against the stored rows first, so a steady-state sync writes nothing. Rows carry
+`eloVersion` (`LOL_ELO_VERSION`); bumping it re-ladders every account from zero and drops
+superseded rows. The current rating is always the row with the highest `gamesPlayed`.
+
 Each account sync also refreshes the account's **ranked standings** (`ranked_standings`): it asks the
 provider for the current league entries (league-v4, platform-routed — one extra request per account)
 and upserts one row per queue, dropping rows for queues the account no longer has an entry in. A
