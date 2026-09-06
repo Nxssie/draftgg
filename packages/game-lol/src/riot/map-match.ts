@@ -86,6 +86,10 @@ export function mapPersonalMatch(puuid: string, match: RiotMatchDto, timeline?: 
     assists: p.assists,
     items: [p.item0, p.item1, p.item2, p.item3, p.item4, p.item5, p.item6].filter((id) => id > 0),
     itemEvents: mapItemEvents(p.participantId, timeline),
+    participants: info.participants.map((participant) => ({
+      puuid: participant.puuid,
+      teamId: participant.teamId,
+    })),
     perks: {
       statPerks: p.perks?.statPerks ?? {},
       styles: (p.perks?.styles ?? []).map((s) => ({
