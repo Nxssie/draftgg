@@ -45,6 +45,36 @@ describe("applyEloGame", () => {
     expect(applyEloGame(1050, 1050, false, 40).delta).toBe(-14);
   });
 
+  it("scores against tracked lobby ratings instead of a blind 0.5", () => {
+    const p = (puuid: string, teamId: number) => ({ puuid, teamId });
+    const lobby = [
+      p("me", 100), p("a1", 100), p("a2", 100), p("a3", 100), p("a4", 100),
+      p("smurf", 200), p("e2", 200), p("e3", 200), p("e4", 200), p("e5", 200),
+    ];
+    const ctx = { ownerPuuid: "me", mmrOf: (id: string) => (id === "smurf" ? 1400 : undefined) };
+    // One tracked 1400 in the enemy team: E ≈ 0.613 → a win pays 14.72,
+    // a loss only 9.28 (blind would be ±12 both ways).
+    expect(applyEloGame(1000, 1000, true, 0, defaultEloConfig, ctx, lobby).mmrDelta).toBe(14.72);
+    expect(applyEloGame(1000, 1000, false, 0, defaultEloConfig, ctx, lobby).mmrDelta).toBe(-9.28);
+  });
+
+  it("charges less for winning carried by a stronger tracked teammate", () => {
+    const p = (puuid: string, teamId: number) => ({ puuid, teamId });
+    const lobby = [
+      p("me", 100), p("mate", 100), p("a2", 100), p("a3", 100), p("a4", 100),
+      p("e1", 200), p("e2", 200), p("e3", 200), p("e4", 200), p("e5", 200),
+    ];
+    const ctx = { ownerPuuid: "me", mmrOf: (id: string) => (id === "mate" ? 1400 : undefined) };
+    expect(applyEloGame(1000, 1000, true, 0, defaultEloConfig, ctx, lobby).mmrDelta).toBe(9.28);
+  });
+
+  it("collapses to the blind 0.5 when nobody tracked is in the lobby", () => {
+    const p = (puuid: string, teamId: number) => ({ puuid, teamId });
+    const lobby = [p("me", 100), p("x1", 100), p("x2", 100), p("x3", 100), p("x4", 100), p("y1", 200), p("y2", 200), p("y3", 200), p("y4", 200), p("y5", 200)];
+    expect(applyEloGame(1000, 1000, true, 0, defaultEloConfig, { ownerPuuid: "me", mmrOf: () => undefined }, lobby).mmrDelta).toBe(12);
+    expect(applyEloGame(1000, 1000, true, 0, defaultEloConfig, { ownerPuuid: "me" }, lobby).mmrDelta).toBe(12);
+  });
+
   it("rounds both layers to two decimals", () => {
     const { ratingAfter, mmrAfter } = applyEloGame(1000.01, 999.99, true, 7);
     expect(ratingAfter).toBe(Math.round(ratingAfter * 100) / 100);

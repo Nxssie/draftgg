@@ -53,6 +53,28 @@ export interface EloSeedMatch {
   /** Unix seconds; defines the play order of the ladder. */
   playedAt: number;
   win: boolean;
+  /**
+   * Everyone in the game (allies and enemies), when the lobby is known.
+   * Without it the game is scored against expected 0.5.
+   */
+  participants?: EloParticipant[];
+}
+
+export interface EloParticipant {
+  puuid: string;
+  teamId: number;
+}
+
+/** How the fold resolves other players' ratings. */
+export interface EloSeriesContext {
+  /** puuid the series belongs to. */
+  ownerPuuid: string;
+  /**
+   * Latest MMR estimate for any tracked puuid. Undefined/untracked players
+   * are assumed to sit at the owner's own rating — the matchmaking prior —
+   * so a lobby with no tracked opponents scores exactly E = 0.5.
+   */
+  mmrOf?: (puuid: string) => number | undefined;
 }
 
 export interface EloSeriesEntry extends EloSeedMatch {
@@ -84,8 +106,45 @@ function gapBoost(mmr: number, rating: number, config: EloConfig): number {
 }
 
 /**
+ * Expected score for one game. Known tracked players on each side pull the
+ * estimate away from 0.5; every untracked seat is substituted with the
+ * owner's own rating, so with no tracked opponents this is exactly 0.5.
+ */
+function expectedScore(own: number, participants: EloParticipant[] | undefined, ctx: EloSeriesContext): number {
+  if (!ctx.mmrOf || !participants || participants.length === 0) return 0.5;
+  const teamSize = Math.max(1, Math.round(participants.length / 2));
+  const ownTeam = participants.find((p) => p.puuid === ctx.ownerPuuid)?.teamId;
+  if (ownTeam === undefined) return 0.5;
+
+  let teamSum = 0;
+  let teamCount = 0;
+  let enemySum = 0;
+  let enemyCount = 0;
+  for (const p of participants) {
+    if (p.puuid === ctx.ownerPuuid) continue;
+    const mmr = ctx.mmrOf(p.puuid);
+    if (mmr === undefined) continue;
+    if (p.teamId === ownTeam) {
+      teamSum += mmr;
+      teamCount++;
+    } else {
+      enemySum += mmr;
+      enemyCount++;
+    }
+  }
+
+  // Own rating fills the owner's seat and every untracked one.
+  const teamEst = (teamSum + (teamSize - teamCount) * own) / teamSize;
+  const enemyEst = (enemySum + (teamSize - enemyCount) * own) / teamSize;
+  if (teamEst === enemyEst) return 0.5;
+  return 1 / (1 + 10 ** ((enemyEst - teamEst) / 400));
+}
+
+/**
  * One game update for both layers. `gamesPlayedBefore` is the count of prior
- * ladder games in the series (0 for the first).
+ * ladder games in the series (0 for the first). Both layers move by K × (S − E):
+ * the expected score is 0.5 unless the lobby's participants and the context
+ * provide tracked ratings, in which case strong/weak lobbies shift E.
  */
 export function applyEloGame(
   rating: number,
@@ -93,6 +152,8 @@ export function applyEloGame(
   win: boolean,
   gamesPlayedBefore: number,
   config: EloConfig = defaultEloConfig,
+  ctx?: EloSeriesContext,
+  participants?: EloParticipant[],
 ): { ratingAfter: number; delta: number; kFactor: number; mmrAfter: number; mmrDelta: number } {
   const kFactor = Math.round(
     layerK(gamesPlayedBefore, config.lpPeak, config.lpFloor, config.lpDecayRate) * 100,
@@ -102,18 +163,17 @@ export function applyEloGame(
   ) / 100;
 
   const score = win ? 1 : 0;
-  const mmrDelta = Math.round(mmrK * (score - 0.5) * 100) / 100;
+  const expected = expectedScore(mmr, participants, ctx ?? { ownerPuuid: "" });
+  const mmrDelta = Math.round(mmrK * (score - expected) * 100) / 100;
   const mmrAfter = Math.round((mmr + mmrDelta) * 100) / 100;
 
   // s > 0: the MMR is ahead of the rating → push up (wins amplified, losses
   // damped). s < 0: the rating is ahead → hold down (the reverse). The factor
   // attaches to the win and the loss step separately — a naive
-  // k×(S−0.5)×(1+boost) would AMPLIFY losses exactly when they must shrink.
+  // k×(S−E)×(1+boost) would AMPLIFY losses exactly when they must shrink.
   const s = mmr >= rating ? 1 : -1;
   const boost = gapBoost(mmr, rating, config);
-  const delta = win
-    ? Math.round((kFactor / 2) * (1 + s * boost) * 100) / 100
-    : -Math.round((kFactor / 2) * (1 - s * boost) * 100) / 100;
+  const delta = Math.round(kFactor * (score - expected) * (win ? 1 + s * boost : 1 - s * boost) * 100) / 100;
   const ratingAfter = Math.round((rating + delta) * 100) / 100;
 
   return { ratingAfter, delta, kFactor, mmrAfter, mmrDelta };
@@ -136,6 +196,7 @@ export function softResetRating(finalMmr: number, config: EloConfig = defaultElo
 export function computeEloSeries(
   matches: readonly EloSeedMatch[],
   config: EloConfig = defaultEloConfig,
+  ctx?: EloSeriesContext,
 ): EloSeriesEntry[] {
   const ordered = [...matches].sort((a, b) => a.playedAt - b.playedAt || (a.matchId < b.matchId ? -1 : 1));
 
@@ -144,7 +205,7 @@ export function computeEloSeries(
   let mmr = config.startRating;
   for (let i = 0; i < ordered.length; i++) {
     const m = ordered[i];
-    const { ratingAfter, delta, kFactor, mmrAfter, mmrDelta } = applyEloGame(rating, mmr, m.win, i, config);
+    const { ratingAfter, delta, kFactor, mmrAfter, mmrDelta } = applyEloGame(rating, mmr, m.win, i, config, ctx, m.participants);
     series.push({
       matchId: m.matchId,
       playedAt: m.playedAt,
