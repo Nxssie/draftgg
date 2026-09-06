@@ -1,5 +1,11 @@
 import { describe, it, expect } from "bun:test";
-import { eloTierForRating, LOL_ELO_TIERS, LOL_NORMAL_ELO_QUEUE_IDS } from "../riot/personal-elo";
+import {
+  eloTierForRating,
+  lolEloSeasonForTimestamp,
+  LOL_ELO_TIERS,
+  LOL_ELO_VERSION,
+  LOL_NORMAL_ELO_QUEUE_IDS,
+} from "../riot/personal-elo";
 
 describe("LOL_NORMAL_ELO_QUEUE_IDS", () => {
   it("covers SR normals and excludes ranked/ARAM/modes", () => {
@@ -7,6 +13,18 @@ describe("LOL_NORMAL_ELO_QUEUE_IDS", () => {
     expect(LOL_NORMAL_ELO_QUEUE_IDS).not.toContain(420);
     expect(LOL_NORMAL_ELO_QUEUE_IDS).not.toContain(440);
     expect(LOL_NORMAL_ELO_QUEUE_IDS).not.toContain(450);
+  });
+});
+
+describe("lolEloSeasonForTimestamp", () => {
+  it("keys by UTC calendar year (Riot resets in early January)", () => {
+    expect(lolEloSeasonForTimestamp(1_700_000_000)).toBe("2023"); // Nov 2023
+    expect(lolEloSeasonForTimestamp(1_735_689_600)).toBe("2025"); // Jan 2025
+    expect(lolEloSeasonForTimestamp(1_767_225_600)).toBe("2026"); // Jan 2026
+  });
+
+  it("version is stamped on rows and bumped on math changes", () => {
+    expect(LOL_ELO_VERSION).toBeGreaterThan(1);
   });
 });
 
