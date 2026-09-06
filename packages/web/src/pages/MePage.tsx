@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useId, useRef } from "react";
 import { MatchHistoryRow, QUEUE_FILTER_OPTIONS, type MatchHistoryMatch, type QueueFilter } from "@/components/MatchHistoryRow";
 import { useDdragonVersion } from "@/components/RiotIcons";
 import { formatRelative } from "@/lib/format";
@@ -67,43 +67,71 @@ type EloLadder = {
 
 /** Rating (solid) vs the hidden MMR it chases (dashed), newest on the right. */
 function EloSparkline({ history }: { history: EloHistoryPoint[] }) {
+  const gradientId = useId().replace(/:/g, "");
   if (history.length < 2) return null;
 
+  // Both lines share one domain so their vertical relationship stays truthful.
   const values = history.flatMap((h) => [h.ratingAfter, h.mmrAfter]);
   const min = Math.min(...values);
   const max = Math.max(...values);
   const span = max - min || 1;
   const W = 240;
   const H = 56;
-  const PAD = 3;
+  const PAD = 4;
+  // Horizontal inset: keeps the endpoint dot (rendered in HTML, see below)
+  // from clipping at the container edges.
+  const INSET = 6;
+  const x = (i: number) => INSET + (i / (history.length - 1)) * (W - INSET * 2);
   const y = (v: number) => H - PAD - ((v - min) / span) * (H - PAD * 2);
-  const line = (pick: (h: EloHistoryPoint) => number) =>
-    history.map((h, i) => `${(i / (history.length - 1)) * W},${y(pick(h))}`).join(" ");
-  const ratingPoints = line((h) => h.ratingAfter);
-  const [lastX, lastY] = ratingPoints.split(" ").at(-1)!.split(",");
+  const ratingPts = history.map((h, i) => `${x(i)},${y(h.ratingAfter)}`);
+  const ratingLine = ratingPts.join(" ");
+  const mmrLine = history.map((h, i) => `${x(i)},${y(h.mmrAfter)}`).join(" ");
+  const area = `${ratingLine} ${x(history.length - 1)},${H - 1} ${x(0)},${H - 1}`;
+  const last = history.at(-1)!;
+  const lastXpct = (x(history.length - 1) / W) * 100;
+  const lastYpct = (y(last.ratingAfter) / H) * 100;
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="h-14 w-full text-secondary">
-      <polyline
-        points={line((h) => h.mmrAfter)}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1"
-        strokeDasharray="3 3"
-        opacity="0.55"
-        vectorEffect="non-scaling-stroke"
+    <div className="relative h-16 w-full text-secondary">
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="absolute inset-0 h-full w-full">
+        <defs>
+          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="currentColor" stopOpacity="0.18" />
+            <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        <polygon points={area} fill={`url(#${gradientId})`} stroke="none" />
+        <polyline
+          points={mmrLine}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1"
+          strokeDasharray="3 3"
+          opacity="0.5"
+          vectorEffect="non-scaling-stroke"
+        />
+        <polyline
+          points={ratingLine}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinejoin="round"
+          strokeLinecap="round"
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+      {/* Endpoint marker as HTML: an SVG circle would stretch into an ellipse
+          under preserveAspectRatio="none", since only the x axis scales. */}
+      <span
+        className="absolute block h-2 w-2 rounded-full bg-current"
+        style={{
+          left: `${lastXpct}%`,
+          top: `${lastYpct}%`,
+          transform: "translate(-50%, -50%)",
+          boxShadow: "0 0 0 3px rgba(191,208,202,0.2)",
+        }}
       />
-      <polyline
-        points={ratingPoints}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-        strokeLinecap="round"
-        vectorEffect="non-scaling-stroke"
-      />
-      <circle cx={lastX} cy={lastY} r="2.5" fill="currentColor" />
-    </svg>
+    </div>
   );
 }
 
