@@ -10,4 +10,5 @@ export { RiotPersonalProvider } from "./riot/personal-provider";
 export { RiotApiError, regionForPlatform, RIOT_PLATFORMS } from "./riot/client";
 export { lolPersonalStatsSchema, type LolPersonalStats } from "./riot/map-match";
 export { computePersonalMatchRating, type PersonalMatchRatingInput } from "./riot/personal-rating";
+export { eloTierForRating, LOL_ELO_TIERS, LOL_ELO_VERSION, LOL_NORMAL_ELO_QUEUE_IDS } from "./riot/personal-elo";
 export { LOL_RANKED_QUEUES, rankedSortScore } from "./riot/ranked";

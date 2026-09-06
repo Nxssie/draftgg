@@ -80,6 +80,7 @@ export function mapPersonalMatch(puuid: string, match: RiotMatchDto, timeline?: 
     championName: p.championName,
     role: p.teamPosition || p.individualPosition || "",
     win: p.win,
+    remade: p.gameEndedInEarlySurrender ?? false,
     kills: p.kills,
     deaths: p.deaths,
     assists: p.assists,

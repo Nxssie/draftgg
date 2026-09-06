@@ -390,6 +390,8 @@ export interface PersonalMatch {
   championName: string;
   role: string;
   win: boolean;
+  /** Early surrender/remake: must not count as a ladder win or loss. */
+  remade: boolean;
   kills: number;
   deaths: number;
   assists: number;

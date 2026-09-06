@@ -33,6 +33,7 @@ export interface RiotParticipantDto {
   teamPosition: string;
   individualPosition: string;
   win: boolean;
+  gameEndedInEarlySurrender?: boolean;
   kills: number;
   deaths: number;
   assists: number;
