@@ -31,6 +31,9 @@ export type MatchHistoryMatch = {
   assists: number;
   stats: MatchHistoryStats;
   rating: number | null;
+  /** Personal ELO ladder movement; present only for ladder-eligible normal games. */
+  eloAfter?: number | null;
+  eloDelta?: number | null;
 };
 
 type MatchBuild = {
@@ -144,8 +147,7 @@ function PurchaseTimeline({
   );
 }
 
-export function RatingBadge({ rating }: { rating: number | null }) {
-  if (rating === null) return null;
+export function RatingBadge({ rating }: { rating: number | null }) {  if (rating === null) return null;
 
   const [color, background, borderColor] =
     rating >= 8
@@ -162,6 +164,31 @@ export function RatingBadge({ rating }: { rating: number | null }) {
         {rating.toFixed(2)}
       </p>
       <p className="mt-0.5 hidden text-[9px] uppercase tracking-wide text-fg-subtle sm:block">Rating</p>
+    </div>
+  );
+}
+
+/** Same colors the row frame uses for wins/losses. */
+const ELO_WIN_COLOR = "#4ade80";
+const ELO_LOSS_COLOR = "#f87171";
+
+export function EloDeltaBadge({ delta, ratingAfter }: { delta: number | null; ratingAfter: number | null }) {
+  if (delta === null || ratingAfter === null) return null;
+  const color = delta >= 0 ? ELO_WIN_COLOR : ELO_LOSS_COLOR;
+
+  return (
+    <div
+      className="shrink-0 rounded-lg border px-1.5 py-1 text-center sm:px-2.5"
+      style={{
+        background: delta >= 0 ? "rgba(74,222,128,0.08)" : "rgba(248,113,113,0.08)",
+        borderColor: delta >= 0 ? "rgba(74,222,128,0.25)" : "rgba(248,113,113,0.25)",
+      }}
+    >
+      <p className="text-ui font-mono font-semibold leading-none" style={{ color }}>
+        {delta >= 0 ? "+" : ""}
+        {delta}
+      </p>
+      <p className="mt-0.5 hidden text-[9px] font-mono text-fg-subtle sm:block">{Math.round(ratingAfter)} elo</p>
     </div>
   );
 }
@@ -353,6 +380,7 @@ export function MatchHistoryRow({
             {match.stats?.cs ?? 0} CS · {formatRelative(match.playedAt)}
           </p>
         </div>
+        <EloDeltaBadge delta={match.eloDelta ?? null} ratingAfter={match.eloAfter ?? null} />
         <RatingBadge rating={match.rating} />
         <svg
           viewBox="0 0 16 16"
