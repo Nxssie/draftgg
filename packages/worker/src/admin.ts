@@ -5,6 +5,7 @@ import type { QueuePort, RankedStanding } from "@draftgg/core";
 import { AccountNotFoundError, registry } from "@draftgg/core";
 import { importOracleElixirStats } from "./jobs/import-oracle-elixir";
 import { importRankedPlayer } from "./jobs/import-ranked-player";
+import { recomputeAllPersonalElo } from "./jobs/personal-sync";
 
 /**
  * Admin HTTP routes mounted on the worker's health server (port 3002).
@@ -352,6 +353,15 @@ export function buildAdminRoutes(queue: QueuePort): Hono {
       );
     if (ghost) {
       await db.delete(schema.users).where(eq(schema.users.id, account.userId));
+    }
+
+    // Removing an account shrinks matches and history equally, so the fold's
+    // dirty check stays clean — but surviving ladders referenced the deleted
+    // puuid. Force one recompute so their expected scores forget it.
+    try {
+      await recomputeAllPersonalElo({ force: true });
+    } catch (err) {
+      console.warn("⚠️ post-unlink elo recompute failed:", err);
     }
 
     return c.json({

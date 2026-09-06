@@ -16,7 +16,7 @@ import { scoringFinalizeJob } from "./jobs/scoring-finalize";
 import { priceRecalcJob } from "./jobs/price-recalc";
 import { oracleElixirSyncJob } from "./jobs/oracle-elixir-sync";
 import { refreshLeaderboardJob, refreshAllLeaderboardsJob } from "./jobs/leaderboard";
-import { personalSyncDispatchJob, personalAccountSyncJob } from "./jobs/personal-sync";
+import { personalSyncDispatchJob, personalAccountSyncJob, recomputeAllPersonalElo } from "./jobs/personal-sync";
 import { buildAdminRoutes } from "./admin";
 import { createBullBoard } from "@bull-board/api";
 import { BullMQAdapter as BullBoardAdapter } from "@bull-board/api/bullMQAdapter";
@@ -118,6 +118,19 @@ queue.createWorker("personal-account-sync", async (job) => {
     force?: boolean;
   };
   await personalAccountSyncJob(userId, gameId, platform, { forceLpSnapshot: force });
+  // One fold per cycle, not one per account: the dedup id is minute-bucketed
+  // (invariant 2) so same-minute completions collapse, and the dirty check
+  // inside the fold makes the redundant runs cheap anyway.
+  const minuteBucket = Math.floor(Date.now() / 60_000);
+  await queue.add(
+    "personal-elo-recompute",
+    { type: "personal.elo.recompute", id: `personal-elo-recompute-${minuteBucket}`, payload: {} },
+    { deduplicationId: `personal-elo-recompute-${minuteBucket}` },
+  );
+});
+
+queue.createWorker("personal-elo-recompute", async () => {
+  await recomputeAllPersonalElo();
 });
 
 queue.createWorker("leaderboard-refresh", async (job) => {
