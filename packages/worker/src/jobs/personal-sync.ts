@@ -9,12 +9,16 @@ import {
   type QueuePort,
 } from "@draftgg/core";
 import {
+  eloRatingForStanding,
   LOL_ELO_LADDER_IDS,
   LOL_ELO_LADDERS,
   LOL_ELO_VERSION,
   lolEloSeasonForTimestamp,
   type LolEloLadder,
 } from "@draftgg/game-lol";
+
+/** league-v4 queue whose standing anchors the solo ladder's first season. */
+const SOLO_ANCHOR_QUEUE = "RANKED_SOLO_5x5";
 
 /** Every queue that feeds some personal ladder — the lobby backfill scope. */
 const LADDER_QUEUE_IDS = LOL_ELO_LADDER_IDS.flatMap((ladder) => [...LOL_ELO_LADDERS[ladder].queueIds]);
@@ -216,20 +220,24 @@ export async function personalAccountSyncJob(
     console.warn(`⚠️ lobby backfill failed for ${account.gameName}#${account.tagLine}:`, err);
   }
 
-  // Global fold, no Riot calls: cheap enough to trigger on every sync, which
-  // is what self-heals rule edits and re-ladders accounts after backfills.
-  try {
-    await recomputeAllPersonalElo();
-  } catch (err) {
-    console.warn("⚠️ personal elo recompute failed:", err);
-  }
-
   // Ranked standings refresh: a league-v4 failure must not block the match
-  // sync progress (lastSyncAt advances regardless).
+  // sync progress (lastSyncAt advances regardless). Runs before the fold so
+  // a freshly placed account's first snapshot anchors its solo ladder.
+  let firstSoloSnapshot = false;
   try {
-    await syncRankedStandings(account, { forceSnapshot: opts.forceLpSnapshot });
+    firstSoloSnapshot = await syncRankedStandings(account, { forceSnapshot: opts.forceLpSnapshot });
   } catch (err) {
     console.warn(`⚠️ ranked standings sync failed for ${account.gameName}#${account.tagLine}:`, err);
+  }
+
+  // Global fold, no Riot calls: cheap enough to trigger on every sync, which
+  // is what self-heals rule edits and re-ladders accounts after backfills.
+  // The dirty check only watches matches, so the anchor appearing (an account
+  // placing for the first time) has to force the fold itself.
+  try {
+    await recomputeAllPersonalElo({ force: firstSoloSnapshot });
+  } catch (err) {
+    console.warn("⚠️ personal elo recompute failed:", err);
   }
 
   await db
@@ -287,6 +295,7 @@ async function recomputeLadder(
   opts: { force?: boolean },
 ): Promise<boolean> {
   const queueIds = [...LOL_ELO_LADDERS[ladder].queueIds];
+  const anchors = ladder === "solo" ? await soloLadderAnchors() : new Map<string, number>();
 
   // Cheap dirty check: in steady state the history table mirrors the ladder
   // (same count, same win tally) at the current version, so the full matches
@@ -391,7 +400,10 @@ async function recomputeLadder(
       const seasonRows: LadderRows["seasonRows"] = [];
       let prevFinalMmr: number | null = null;
       for (const season of [...seasons.keys()].sort()) {
-        const startRating = prevFinalMmr === null ? defaultEloConfig.startRating : softResetRating(prevFinalMmr);
+        const startRating =
+          prevFinalMmr === null
+            ? anchors.get(account.puuid) ?? defaultEloConfig.startRating
+            : softResetRating(prevFinalMmr);
         const series = computeEloSeries(seasons.get(season)!, { ...defaultEloConfig, startRating }, {
           ownerPuuid: account.puuid,
           mmrOf: (puuid) => working.get(puuid),
@@ -458,6 +470,50 @@ async function recomputeLadder(
     await writeLadder(ladder, account, historyRows, seasonRows);
   }
   return true;
+}
+
+/**
+ * Where each account's solo ladder starts: the real Solo/Duo standing mapped
+ * onto the rating scale. A flat 1000 would make a Master player spend
+ * hundreds of games "climbing" to a label they already hold, and a 50% win
+ * rate would read identically at every rank. The earliest LP snapshot is
+ * used (append-only, so the seed never drifts between recomputes) and the
+ * live standing only when no snapshot exists yet. Unranked accounts get no
+ * anchor and fall back to the default start.
+ */
+async function soloLadderAnchors(): Promise<Map<string, number>> {
+  const anchors = new Map<string, number>();
+
+  const current = await db
+    .select({
+      puuid: schema.rankedStandings.puuid,
+      tier: schema.rankedStandings.tier,
+      rank: schema.rankedStandings.rank,
+      leaguePoints: schema.rankedStandings.leaguePoints,
+    })
+    .from(schema.rankedStandings)
+    .where(and(eq(schema.rankedStandings.gameId, "lol"), eq(schema.rankedStandings.queueType, SOLO_ANCHOR_QUEUE)));
+  for (const row of current) {
+    const rating = eloRatingForStanding(row);
+    if (rating !== undefined) anchors.set(row.puuid, rating);
+  }
+
+  const earliest = await db
+    .selectDistinctOn([schema.rankedLpHistory.puuid], {
+      puuid: schema.rankedLpHistory.puuid,
+      tier: schema.rankedLpHistory.tier,
+      rank: schema.rankedLpHistory.rank,
+      leaguePoints: schema.rankedLpHistory.leaguePoints,
+    })
+    .from(schema.rankedLpHistory)
+    .where(and(eq(schema.rankedLpHistory.gameId, "lol"), eq(schema.rankedLpHistory.queueType, SOLO_ANCHOR_QUEUE)))
+    .orderBy(schema.rankedLpHistory.puuid, asc(schema.rankedLpHistory.snapshotAt));
+  for (const row of earliest) {
+    const rating = eloRatingForStanding(row);
+    if (rating !== undefined) anchors.set(row.puuid, rating);
+  }
+
+  return anchors;
 }
 
 /** Diffs a folded ladder against the stored rows and persists only changes. */
@@ -583,6 +639,9 @@ async function writeLadder(
  * who hits "Sync now" expects the chart to reflect it immediately, so an
  * explicit force-sync (opts.forceSnapshot) bypasses that gate and always
  * records a fresh point.
+ *
+ * Returns whether this call recorded the account's first-ever Solo/Duo LP
+ * snapshot — the moment its solo ladder gains an anchor.
  */
 export async function syncRankedStandings(
   account: {
@@ -591,9 +650,9 @@ export async function syncRankedStandings(
     platform: string;
   },
   opts: { forceSnapshot?: boolean } = {},
-): Promise<void> {
+): Promise<boolean> {
   const provider = registry.getPlugin(account.gameId).personalProvider;
-  if (!provider) return;
+  if (!provider) return false;
 
   // Cosmetic — a summoner-v4 failure must not block the standings sync.
   try {
@@ -639,6 +698,13 @@ export async function syncRankedStandings(
   // rank change (the previous behaviour) hid flat periods entirely. A held
   // position therefore still shows as a flat line, and the chart reads as
   // performance over dates, not just movement events.
+  const [anySolo] = await db
+    .select({ puuid: schema.rankedLpHistory.puuid })
+    .from(schema.rankedLpHistory)
+    .where(and(eq(schema.rankedLpHistory.puuid, account.puuid), eq(schema.rankedLpHistory.queueType, SOLO_ANCHOR_QUEUE)))
+    .limit(1);
+  let firstSoloSnapshot = false;
+
   const dayStart = Math.floor(Date.now() / 1000 / 86400) * 86400;
   const recordedToday = new Set(
     (
@@ -714,6 +780,8 @@ export async function syncRankedStandings(
           snapshotAt: now,
         })
         .onConflictDoNothing();
+      if (!anySolo && s.queueType === SOLO_ANCHOR_QUEUE) firstSoloSnapshot = true;
     }
   }
+  return firstSoloSnapshot;
 }
