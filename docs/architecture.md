@@ -64,12 +64,15 @@ merge rather than a rewrite.
 tracked accounts' MMRs feed each other's expected scores — and rated with
 `computePersonalMatchRating`) → `ranked_standings` (a per-queue ladder snapshot: tier/division/LP,
 refreshed on every account sync) — the data behind the public per-queue ranked leaderboard.
-Alongside it, `personal_elo_history` + `personal_elo_seasons` are a two-layer personal ELO ladder
-over SR normal games (400/430/490, remakes excluded) — a hidden MMR and a visible rating that
-chases it, opponent-aware through the persisted lobbies, recomputed globally from zero on every
-account sync by a pure fold (`computeEloSeries` in core), season-scoped (UTC year) with Riot-style
-soft resets between seasons and a per-season archive, displayed with cosmetic Riot tier names
-(`eloTierForRating`) — normal games standing in for ranked, without touching real MMR.
+Alongside it, `personal_elo_history` + `personal_elo_seasons` hold two-layer personal ELO ladders,
+keyed by a `ladder` column (`LOL_ELO_LADDERS`): `normal` over SR normal games (400/430/490) and
+`solo` over ranked Solo/Duo (420), remakes excluded, each an independent series with the same
+math — a hidden MMR and a visible rating that chases it, opponent-aware through the persisted
+lobbies, recomputed globally from zero on every account sync by a pure fold (`computeEloSeries` in
+core), season-scoped (UTC year) with Riot-style soft resets between seasons and a per-season
+archive, displayed with cosmetic Riot tier names (`eloTierForRating`). The normal ladder stands in
+for ranked without touching real MMR; the solo ladder re-derives a rating from solo-queue results
+alone so it can be held against the real standing.
 
 Two conventions worth internalising:
 

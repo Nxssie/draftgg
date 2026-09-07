@@ -276,8 +276,11 @@ account no lobby can ever matter — and capped at 200 Riot calls per sync (a ye
 spreads its backfill over cycles, keeping jobs short and the shared rate-limit budget for fresh
 matches). A game without a lobby just scores as blind 0.5.
 
-The ladder itself is a pure, Riot-free fold (`computeEloSeries`, `packages/core/src/elo.ts`) over
-the stored SR normal games (queueIds 400/430/490, remakes and sub-5-minute games excluded). The
+There are two ladders (`LOL_ELO_LADDERS`, stamped in the `ladder` column and part of both PKs):
+`normal` over the stored SR normal games (queueIds 400/430/490) and `solo` over ranked Solo/Duo
+(420), remakes and sub-5-minute games excluded from both. Each is a pure, Riot-free fold
+(`computeEloSeries`, `packages/core/src/elo.ts`) run independently — a solo-queue lobby only sees
+solo-queue MMRs — with the same math and version. The lobby backfill covers every ladder queue. The
 math is two-layer, mirroring real ranked: a hidden **MMR** (slow, symmetric) and a visible
 **rating** whose per-game delta is modulated by the MMR↔rating gap — wins amplified and losses
 damped while the rating sits below the MMR, the reverse above it — so the rating chases the MMR
@@ -291,8 +294,9 @@ MMRs are mutually dependent, so the fold is **global**: all linked accounts, fix
 iterated to the fixed point (max shift ≤ 0.01, capped at 10 passes). Still deterministic and
 self-healing: it runs on every sync trigger, but through a **deduped queue job**
 (`personal-elo-recompute`, minute-bucketed id) so a cycle folds once instead of once per account,
-and a **dirty check** (match count + win tally vs the history table at the current `eloVersion`)
-skips the whole fold when nothing changed — a steady-state cycle does two small aggregate queries.
+and a **dirty check** per ladder (match count + win tally vs the history table at the current
+`eloVersion`) skips that ladder's fold when nothing changed — a steady-state cycle does two small
+aggregate queries per ladder.
 An unlink forces a recompute because surviving lobbies referenced the deleted puuid (its removal
 keeps the signature clean). Beware: one account's ladder can move when *another* account's matches
 sync — that is correct ELO behaviour. Seasons are separate series (UTC-year keys,

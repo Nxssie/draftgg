@@ -170,24 +170,27 @@ normals/ARAM). The caller's personal matches across all their linked accounts fo
 newest first. Each match carries K/D/A, champion, patch, a `stats` JSONB
 (cs/vision/gold/damage/wards/level) and, for `lol`, a heuristic 0-10 `rating`
 (`packages/game-lol/src/riot/personal-rating.ts`). Ladder-eligible normal games also carry
-`eloAfter`/`eloDelta` (the personal ELO ladder, below); `null` for matches outside it. `hasMore`
+`eloAfter`/`eloDelta` (from whichever personal ELO ladder the queue belongs to, below); `null` for
+matches outside every ladder. `hasMore`
 is whether a further page exists (fetched via `offset += limit`), so the client can show/hide a
 "load more" control without a separate count query. Items/runes/purchase timeline are
 deliberately excluded here — loaded per match on demand, see below.
 
 **`GET /api/me/elo`** → `{ ladders: [...] }` · **auth required**
-Query: `gameId?` (default `lol`), `historyLimit?` (default 200, max 1000). One ladder per linked
-account that has at least one ladder game. The ladder is two-layer, like real ranked: a visible
-**rating** (LP-like, season-scoped) and a hidden **MMR** it chases. Per ladder:
-`{ puuid, gameName, tagLine, platform, season, rating, mmr, tier, peak, streak: {type, count},
-games, wins, losses, history, seasons }`. `season` is the UTC year of the latest game; `rating`/
+Query: `gameId?` (default `lol`), `historyLimit?` (default 200, max 1000). One entry per linked
+account **per ladder** (`normal` = SR normals, `solo` = ranked Solo/Duo; `LOL_ELO_LADDERS`) that
+has at least one ladder game, normals first. Each ladder is two-layer, like real ranked: a visible
+**rating** (LP-like, season-scoped) and a hidden **MMR** it chases. Per entry:
+`{ puuid, gameName, tagLine, platform, ladder, ladderLabel, season, rating, mmr, tier, peak,
+streak: {type, count}, games, wins, losses, history, seasons }`. `season` is the UTC year of the latest game; `rating`/
 `mmr`/`peak` are the latest row and the current-season max; `tier` is the rating's cosmetic
 Riot-style tier (`eloTierForRating`); `history` is the capped chronological per-game series
 (`matchId, playedAt, season, ratingAfter, delta, mmrAfter, win`); `seasons` is the archive — one
 row per past/current season with `startRating` (the soft-reset value it started from),
-`finalRating`, `finalMmr`, `peak`, games and W/L. The ladder covers Summoner's Rift normal games
-only — queueIds 400/430/490, remakes and games under 5 min excluded
-(`packages/game-lol/src/riot/personal-elo.ts`); ranked, ARAM and other modes never move it. The
+`finalRating`, `finalMmr`, `peak`, games and W/L. The `normal` ladder covers Summoner's Rift normal
+games only (queueIds 400/430/490) and the `solo` ladder ranked Solo/Duo only (420); remakes and
+games under 5 min are excluded from both (`packages/game-lol/src/riot/personal-elo.ts`). Flex,
+ARAM and other modes move neither; the two ladders never feed each other. The
 hidden MMR is opponent-aware: lobbies are persisted on each match and tracked accounts' ratings
 shift the expected score (untracked seats shrink to the owner's rating), so beating a tracked
 higher-rated player pays more than blind ±K.
