@@ -71,8 +71,9 @@ math — a hidden MMR and a visible rating that chases it, opponent-aware throug
 lobbies, recomputed globally from zero on every account sync by a pure fold (`computeEloSeries` in
 core), season-scoped (UTC year) with Riot-style soft resets between seasons and a per-season
 archive, displayed with cosmetic Riot tier names (`eloTierForRating`). The normal ladder stands in
-for ranked without touching real MMR; the solo ladder re-derives a rating from solo-queue results
-alone so it can be held against the real standing.
+for ranked without touching real MMR; the solo ladder starts from the account's real Solo/Duo
+standing (`eloRatingForStanding`) and then moves on results alone, so it can be held against the
+real standing.
 
 Two conventions worth internalising:
 

@@ -281,6 +281,12 @@ There are two ladders (`LOL_ELO_LADDERS`, stamped in the `ladder` column and par
 (420), remakes and sub-5-minute games excluded from both. Each is a pure, Riot-free fold
 (`computeEloSeries`, `packages/core/src/elo.ts`) run independently — a solo-queue lobby only sees
 solo-queue MMRs — with the same math and version. The lobby backfill covers every ladder queue. The
+solo ladder's **first season is anchored** to the account's real Solo/Duo standing
+(`eloRatingForStanding`, earliest `ranked_lp_history` snapshot so the seed never drifts, else the
+live `ranked_standings` row, else the default 1000): a flat start would make a Master player spend
+hundreds of games climbing to a label they already hold. Standings therefore sync *before* the fold,
+and recording an account's first-ever Solo/Duo snapshot forces the fold, since the dirty check only
+watches matches. The
 math is two-layer, mirroring real ranked: a hidden **MMR** (slow, symmetric) and a visible
 **rating** whose per-game delta is modulated by the MMR↔rating gap — wins amplified and losses
 damped while the rating sits below the MMR, the reverse above it — so the rating chases the MMR

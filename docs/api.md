@@ -190,7 +190,10 @@ row per past/current season with `startRating` (the soft-reset value it started 
 `finalRating`, `finalMmr`, `peak`, games and W/L. The `normal` ladder covers Summoner's Rift normal
 games only (queueIds 400/430/490) and the `solo` ladder ranked Solo/Duo only (420); remakes and
 games under 5 min are excluded from both (`packages/game-lol/src/riot/personal-elo.ts`). Flex,
-ARAM and other modes move neither; the two ladders never feed each other. The
+ARAM and other modes move neither; the two ladders never feed each other. The `solo` ladder's first
+season starts from the account's real Solo/Duo standing mapped onto the rating scale
+(`eloRatingForStanding`: earliest LP snapshot, else the live standing, else 1000 when unranked);
+later seasons soft-reset from MMR like the normal ladder. The
 hidden MMR is opponent-aware: lobbies are persisted on each match and tracked accounts' ratings
 shift the expected score (untracked seats shrink to the owner's rating), so beating a tracked
 higher-rated player pays more than blind ±K.
