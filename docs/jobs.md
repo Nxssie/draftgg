@@ -276,17 +276,17 @@ account no lobby can ever matter — and capped at 200 Riot calls per sync (a ye
 spreads its backfill over cycles, keeping jobs short and the shared rate-limit budget for fresh
 matches). A game without a lobby just scores as blind 0.5.
 
-There are two ladders (`LOL_ELO_LADDERS`, stamped in the `ladder` column and part of both PKs):
-`normal` over the stored SR normal games (queueIds 400/430/490) and `solo` over ranked Solo/Duo
-(420), remakes and sub-5-minute games excluded from both. Each is a pure, Riot-free fold
-(`computeEloSeries`, `packages/core/src/elo.ts`) run independently — a solo-queue lobby only sees
-solo-queue MMRs — with the same math and version. The lobby backfill covers every ladder queue. The
-solo ladder's **first season is anchored** to the account's real Solo/Duo standing
-(`eloRatingForStanding`, earliest `ranked_lp_history` snapshot so the seed never drifts, else the
-live `ranked_standings` row, else the default 1000): a flat start would make a Master player spend
-hundreds of games climbing to a label they already hold. Standings therefore sync *before* the fold,
-and recording an account's first-ever Solo/Duo snapshot forces the fold, since the dirty check only
-watches matches. The
+There are three ladders (`LOL_ELO_LADDERS`, stamped in the `ladder` column and part of both PKs):
+`normal` over the stored SR normal games (queueIds 400/430/490), `solo` over ranked Solo/Duo (420)
+and `flex` over ranked Flex (440), remakes and sub-5-minute games excluded from all. Each is a pure,
+Riot-free fold (`computeEloSeries`, `packages/core/src/elo.ts`) run independently — a solo-queue
+lobby only sees solo-queue MMRs — with the same math and version. The lobby backfill covers every
+ladder queue. A ranked ladder's **first season is anchored** to the account's real standing in its
+`anchorQueue` (`eloRatingForStanding`, earliest `ranked_lp_history` snapshot so the seed never
+drifts, else the live `ranked_standings` row, else the default 1000): a flat start would make a
+Master player spend hundreds of games climbing to a label they already hold. Standings therefore
+sync *before* the fold, and recording an account's first-ever snapshot for an anchoring queue forces
+the fold, since the dirty check only watches matches. The
 math is two-layer, mirroring real ranked: a hidden **MMR** (slow, symmetric) and a visible
 **rating** whose per-game delta is modulated by the MMR↔rating gap — wins amplified and losses
 damped while the rating sits below the MMR, the reverse above it — so the rating chases the MMR

@@ -65,15 +65,15 @@ tracked accounts' MMRs feed each other's expected scores — and rated with
 `computePersonalMatchRating`) → `ranked_standings` (a per-queue ladder snapshot: tier/division/LP,
 refreshed on every account sync) — the data behind the public per-queue ranked leaderboard.
 Alongside it, `personal_elo_history` + `personal_elo_seasons` hold two-layer personal ELO ladders,
-keyed by a `ladder` column (`LOL_ELO_LADDERS`): `normal` over SR normal games (400/430/490) and
-`solo` over ranked Solo/Duo (420), remakes excluded, each an independent series with the same
+keyed by a `ladder` column (`LOL_ELO_LADDERS`): `normal` over SR normal games (400/430/490), `solo`
+over ranked Solo/Duo (420) and `flex` over ranked Flex (440), remakes excluded, each an independent series with the same
 math — a hidden MMR and a visible rating that chases it, opponent-aware through the persisted
 lobbies, recomputed globally from zero on every account sync by a pure fold (`computeEloSeries` in
 core), season-scoped (UTC year) with Riot-style soft resets between seasons and a per-season
 archive, displayed with cosmetic Riot tier names (`eloTierForRating`). The normal ladder stands in
-for ranked without touching real MMR; the solo ladder starts from the account's real Solo/Duo
-standing (`eloRatingForStanding`) and then moves on results alone, so it can be held against the
-real standing.
+for ranked without touching real MMR; the ranked ladders start from the account's real standing in
+that queue (`eloRatingForStanding`) and then move on results alone, so they can be held against the
+real standing. The profile page shows one card per account with a normals / solo / flex switch.
 
 Two conventions worth internalising:
 

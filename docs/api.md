@@ -178,8 +178,8 @@ deliberately excluded here — loaded per match on demand, see below.
 
 **`GET /api/me/elo`** → `{ ladders: [...] }` · **auth required**
 Query: `gameId?` (default `lol`), `historyLimit?` (default 200, max 1000). One entry per linked
-account **per ladder** (`normal` = SR normals, `solo` = ranked Solo/Duo; `LOL_ELO_LADDERS`) that
-has at least one ladder game, normals first. Each ladder is two-layer, like real ranked: a visible
+account **per ladder** (`normal` = SR normals, `solo` = ranked Solo/Duo, `flex` = ranked Flex;
+`LOL_ELO_LADDERS`) that has at least one ladder game, in that order. Each ladder is two-layer, like real ranked: a visible
 **rating** (LP-like, season-scoped) and a hidden **MMR** it chases. Per entry:
 `{ puuid, gameName, tagLine, platform, ladder, ladderLabel, season, rating, mmr, tier, peak,
 streak: {type, count}, games, wins, losses, history, seasons }`. `season` is the UTC year of the latest game; `rating`/
@@ -188,10 +188,10 @@ Riot-style tier (`eloTierForRating`); `history` is the capped chronological per-
 (`matchId, playedAt, season, ratingAfter, delta, mmrAfter, win`); `seasons` is the archive — one
 row per past/current season with `startRating` (the soft-reset value it started from),
 `finalRating`, `finalMmr`, `peak`, games and W/L. The `normal` ladder covers Summoner's Rift normal
-games only (queueIds 400/430/490) and the `solo` ladder ranked Solo/Duo only (420); remakes and
-games under 5 min are excluded from both (`packages/game-lol/src/riot/personal-elo.ts`). Flex,
-ARAM and other modes move neither; the two ladders never feed each other. The `solo` ladder's first
-season starts from the account's real Solo/Duo standing mapped onto the rating scale
+games only (queueIds 400/430/490), `solo` ranked Solo/Duo only (420) and `flex` ranked Flex only
+(440); remakes and games under 5 min are excluded from all (`packages/game-lol/src/riot/personal-elo.ts`).
+ARAM and other modes move none; ladders never feed each other. A ranked ladder's first season starts
+from the account's real standing in its `anchorQueue` mapped onto the rating scale
 (`eloRatingForStanding`: earliest LP snapshot, else the live standing, else 1000 when unranked);
 later seasons soft-reset from MMR like the normal ladder. The
 hidden MMR is opponent-aware: lobbies are persisted on each match and tracked accounts' ratings
