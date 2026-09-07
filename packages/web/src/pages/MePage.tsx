@@ -187,7 +187,7 @@ function EloLadderCard({ ladder }: { ladder: EloLadder }) {
       <p className="mt-2 text-[11px] text-fg-faint">
         Solid: rating · dashed: MMR —{" "}
         {ladder.ladder === "solo"
-          ? "recomputed from your Solo/Duo results alone (no Riot LP involved), so compare it against your real rank to see whether the ladder is treating you fairly."
+          ? "starts from your real Solo/Duo rank when first tracked, then moves on results alone (no Riot LP involved) — compare it against your real rank to see whether the ladder is treating you fairly."
           : "Normal Draft / Blind / Quickplay only, your real MMR is untouched."}{" "}
         Each season starts from a soft reset of your final MMR, so a good last season means a higher start.
       </p>
