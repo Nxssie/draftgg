@@ -1,17 +1,45 @@
 /**
- * Summoner's Rift normal queues that make up the personal ELO ladder
+ * Summoner's Rift normal queues that make up the "normal" personal ELO ladder
  * (Draft Pick, Blind Pick, Quickplay). ARAM (450), Arena (1700) and URF
  * (1900) measure a different game and must not move the same rating.
  */
 export const LOL_NORMAL_ELO_QUEUE_IDS = [400, 430, 490] as const;
+
+/** Ranked Solo/Duo (match-v5 queueId 420) — the "solo" personal ELO ladder. */
+export const LOL_SOLO_ELO_QUEUE_IDS = [420] as const;
+
+/**
+ * Personal ELO ladders, each an independent series over its own queue set.
+ * Queue sets are disjoint, so a match belongs to at most one ladder — that is
+ * what keeps the (puuid, matchId) join from personal_matches to the history
+ * table unambiguous. The "solo" ladder re-derives a ranked-like rating from
+ * solo queue results alone: same math, same lobbies, no Riot LP involved, so
+ * it can be compared against the real standing to see if the player is
+ * climbing faster or slower than their results warrant. Flex (440) is left
+ * out on purpose: five-stack results say little about one player.
+ */
+export const LOL_ELO_LADDERS = {
+  normal: { label: "Normals", queueIds: LOL_NORMAL_ELO_QUEUE_IDS },
+  solo: { label: "Solo/Duo", queueIds: LOL_SOLO_ELO_QUEUE_IDS },
+} as const satisfies Record<string, { label: string; queueIds: readonly number[] }>;
+
+export type LolEloLadder = keyof typeof LOL_ELO_LADDERS;
+
+export const LOL_ELO_LADDER_IDS = Object.keys(LOL_ELO_LADDERS) as LolEloLadder[];
+
+/** Ladder a queue feeds, or undefined for queues outside every ladder. */
+export function lolEloLadderForQueue(queueId: number): LolEloLadder | undefined {
+  return LOL_ELO_LADDER_IDS.find((ladder) => (LOL_ELO_LADDERS[ladder].queueIds as readonly number[]).includes(queueId));
+}
 
 /**
  * Version of the ladder math + queue set, stamped on every personal_elo_history
  * row. v1: symmetric ELO. v2: two-layer (hidden MMR + visible LP-like rating
  * chasing it), season-scoped with soft resets. v3: opponent-aware MMR — lobbies
  * are persisted and tracked players' ratings feed the expected score (unknown
- * seats shrink to the owner's rating). Bump (never mutate) to re-ladder every
- * account from zero on the next sync; rows of older versions are dropped.
+ * seats shrink to the owner's rating). Shared by every ladder in
+ * LOL_ELO_LADDERS. Bump (never mutate) to re-ladder every account from zero
+ * on the next sync; rows of older versions are dropped.
  */
 export const LOL_ELO_VERSION = 3;
 

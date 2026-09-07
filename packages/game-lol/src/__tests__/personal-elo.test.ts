@@ -2,9 +2,13 @@ import { describe, it, expect } from "bun:test";
 import {
   eloTierForRating,
   lolEloSeasonForTimestamp,
+  lolEloLadderForQueue,
+  LOL_ELO_LADDER_IDS,
+  LOL_ELO_LADDERS,
   LOL_ELO_TIERS,
   LOL_ELO_VERSION,
   LOL_NORMAL_ELO_QUEUE_IDS,
+  LOL_SOLO_ELO_QUEUE_IDS,
 } from "../riot/personal-elo";
 
 describe("LOL_NORMAL_ELO_QUEUE_IDS", () => {
@@ -13,6 +17,23 @@ describe("LOL_NORMAL_ELO_QUEUE_IDS", () => {
     expect(LOL_NORMAL_ELO_QUEUE_IDS).not.toContain(420);
     expect(LOL_NORMAL_ELO_QUEUE_IDS).not.toContain(440);
     expect(LOL_NORMAL_ELO_QUEUE_IDS).not.toContain(450);
+  });
+});
+
+describe("LOL_ELO_LADDERS", () => {
+  it("has a normal and a solo ladder with disjoint queue sets", () => {
+    expect(LOL_ELO_LADDER_IDS).toEqual(["normal", "solo"]);
+    expect([...LOL_SOLO_ELO_QUEUE_IDS]).toEqual([420]);
+    const all = LOL_ELO_LADDER_IDS.flatMap((l) => [...LOL_ELO_LADDERS[l].queueIds]);
+    expect(new Set(all).size).toBe(all.length);
+  });
+
+  it("maps a queue to exactly one ladder, or none", () => {
+    expect(lolEloLadderForQueue(400)).toBe("normal");
+    expect(lolEloLadderForQueue(490)).toBe("normal");
+    expect(lolEloLadderForQueue(420)).toBe("solo");
+    expect(lolEloLadderForQueue(440)).toBeUndefined(); // flex
+    expect(lolEloLadderForQueue(450)).toBeUndefined(); // ARAM
   });
 });
 
