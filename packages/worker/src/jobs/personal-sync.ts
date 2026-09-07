@@ -17,8 +17,13 @@ import {
   type LolEloLadder,
 } from "@draftgg/game-lol";
 
-/** league-v4 queue whose standing anchors the solo ladder's first season. */
-const SOLO_ANCHOR_QUEUE = "RANKED_SOLO_5x5";
+/** league-v4 queues whose standing anchors some ladder's first season. */
+const ANCHOR_QUEUES = new Set<string>(
+  LOL_ELO_LADDER_IDS.flatMap((ladder) => {
+    const queue: string | undefined = LOL_ELO_LADDERS[ladder].anchorQueue;
+    return queue ? [queue] : [];
+  }),
+);
 
 /** Every queue that feeds some personal ladder — the lobby backfill scope. */
 const LADDER_QUEUE_IDS = LOL_ELO_LADDER_IDS.flatMap((ladder) => [...LOL_ELO_LADDERS[ladder].queueIds]);
@@ -222,10 +227,10 @@ export async function personalAccountSyncJob(
 
   // Ranked standings refresh: a league-v4 failure must not block the match
   // sync progress (lastSyncAt advances regardless). Runs before the fold so
-  // a freshly placed account's first snapshot anchors its solo ladder.
-  let firstSoloSnapshot = false;
+  // a freshly placed account's first snapshot anchors its ranked ladder.
+  let firstAnchorSnapshot = false;
   try {
-    firstSoloSnapshot = await syncRankedStandings(account, { forceSnapshot: opts.forceLpSnapshot });
+    firstAnchorSnapshot = await syncRankedStandings(account, { forceSnapshot: opts.forceLpSnapshot });
   } catch (err) {
     console.warn(`⚠️ ranked standings sync failed for ${account.gameName}#${account.tagLine}:`, err);
   }
@@ -235,7 +240,7 @@ export async function personalAccountSyncJob(
   // The dirty check only watches matches, so the anchor appearing (an account
   // placing for the first time) has to force the fold itself.
   try {
-    await recomputeAllPersonalElo({ force: firstSoloSnapshot });
+    await recomputeAllPersonalElo({ force: firstAnchorSnapshot });
   } catch (err) {
     console.warn("⚠️ personal elo recompute failed:", err);
   }
@@ -295,7 +300,8 @@ async function recomputeLadder(
   opts: { force?: boolean },
 ): Promise<boolean> {
   const queueIds = [...LOL_ELO_LADDERS[ladder].queueIds];
-  const anchors = ladder === "solo" ? await soloLadderAnchors() : new Map<string, number>();
+  const anchorQueue: string | undefined = LOL_ELO_LADDERS[ladder].anchorQueue;
+  const anchors = anchorQueue ? await ladderAnchors(anchorQueue) : new Map<string, number>();
 
   // Cheap dirty check: in steady state the history table mirrors the ladder
   // (same count, same win tally) at the current version, so the full matches
@@ -473,15 +479,15 @@ async function recomputeLadder(
 }
 
 /**
- * Where each account's solo ladder starts: the real Solo/Duo standing mapped
- * onto the rating scale. A flat 1000 would make a Master player spend
- * hundreds of games "climbing" to a label they already hold, and a 50% win
- * rate would read identically at every rank. The earliest LP snapshot is
- * used (append-only, so the seed never drifts between recomputes) and the
- * live standing only when no snapshot exists yet. Unranked accounts get no
- * anchor and fall back to the default start.
+ * Where each account's ranked ladder starts: the real standing in the given
+ * league-v4 queue mapped onto the rating scale. A flat 1000 would make a
+ * Master player spend hundreds of games "climbing" to a label they already
+ * hold, and a 50% win rate would read identically at every rank. The earliest
+ * LP snapshot is used (append-only, so the seed never drifts between
+ * recomputes) and the live standing only when no snapshot exists yet.
+ * Unranked accounts get no anchor and fall back to the default start.
  */
-async function soloLadderAnchors(): Promise<Map<string, number>> {
+async function ladderAnchors(anchorQueue: string): Promise<Map<string, number>> {
   const anchors = new Map<string, number>();
 
   const current = await db
@@ -492,7 +498,7 @@ async function soloLadderAnchors(): Promise<Map<string, number>> {
       leaguePoints: schema.rankedStandings.leaguePoints,
     })
     .from(schema.rankedStandings)
-    .where(and(eq(schema.rankedStandings.gameId, "lol"), eq(schema.rankedStandings.queueType, SOLO_ANCHOR_QUEUE)));
+    .where(and(eq(schema.rankedStandings.gameId, "lol"), eq(schema.rankedStandings.queueType, anchorQueue)));
   for (const row of current) {
     const rating = eloRatingForStanding(row);
     if (rating !== undefined) anchors.set(row.puuid, rating);
@@ -506,7 +512,7 @@ async function soloLadderAnchors(): Promise<Map<string, number>> {
       leaguePoints: schema.rankedLpHistory.leaguePoints,
     })
     .from(schema.rankedLpHistory)
-    .where(and(eq(schema.rankedLpHistory.gameId, "lol"), eq(schema.rankedLpHistory.queueType, SOLO_ANCHOR_QUEUE)))
+    .where(and(eq(schema.rankedLpHistory.gameId, "lol"), eq(schema.rankedLpHistory.queueType, anchorQueue)))
     .orderBy(schema.rankedLpHistory.puuid, asc(schema.rankedLpHistory.snapshotAt));
   for (const row of earliest) {
     const rating = eloRatingForStanding(row);
@@ -640,8 +646,8 @@ async function writeLadder(
  * explicit force-sync (opts.forceSnapshot) bypasses that gate and always
  * records a fresh point.
  *
- * Returns whether this call recorded the account's first-ever Solo/Duo LP
- * snapshot — the moment its solo ladder gains an anchor.
+ * Returns whether this call recorded the account's first-ever LP snapshot for
+ * an anchoring queue — the moment a ranked ladder gains its anchor.
  */
 export async function syncRankedStandings(
   account: {
@@ -698,12 +704,15 @@ export async function syncRankedStandings(
   // rank change (the previous behaviour) hid flat periods entirely. A held
   // position therefore still shows as a flat line, and the chart reads as
   // performance over dates, not just movement events.
-  const [anySolo] = await db
-    .select({ puuid: schema.rankedLpHistory.puuid })
-    .from(schema.rankedLpHistory)
-    .where(and(eq(schema.rankedLpHistory.puuid, account.puuid), eq(schema.rankedLpHistory.queueType, SOLO_ANCHOR_QUEUE)))
-    .limit(1);
-  let firstSoloSnapshot = false;
+  const anchoredQueues = new Set(
+    (
+      await db
+        .selectDistinct({ queueType: schema.rankedLpHistory.queueType })
+        .from(schema.rankedLpHistory)
+        .where(and(eq(schema.rankedLpHistory.puuid, account.puuid), inArray(schema.rankedLpHistory.queueType, [...ANCHOR_QUEUES])))
+    ).map((row) => row.queueType),
+  );
+  let firstAnchorSnapshot = false;
 
   const dayStart = Math.floor(Date.now() / 1000 / 86400) * 86400;
   const recordedToday = new Set(
@@ -780,8 +789,8 @@ export async function syncRankedStandings(
           snapshotAt: now,
         })
         .onConflictDoNothing();
-      if (!anySolo && s.queueType === SOLO_ANCHOR_QUEUE) firstSoloSnapshot = true;
+      if (ANCHOR_QUEUES.has(s.queueType) && !anchoredQueues.has(s.queueType)) firstAnchorSnapshot = true;
     }
   }
-  return firstSoloSnapshot;
+  return firstAnchorSnapshot;
 }
