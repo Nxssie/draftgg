@@ -11,6 +11,7 @@ export { RiotApiError, regionForPlatform, RIOT_PLATFORMS } from "./riot/client";
 export { lolPersonalStatsSchema, type LolPersonalStats } from "./riot/map-match";
 export { computePersonalMatchRating, type PersonalMatchRatingInput } from "./riot/personal-rating";
 export {
+  eloRatingForStanding,
   eloTierForRating,
   lolEloLadderForQueue,
   lolEloSeasonForTimestamp,

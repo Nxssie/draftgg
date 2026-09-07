@@ -1,5 +1,6 @@
 import { describe, it, expect } from "bun:test";
 import {
+  eloRatingForStanding,
   eloTierForRating,
   lolEloSeasonForTimestamp,
   lolEloLadderForQueue,
@@ -70,5 +71,28 @@ describe("eloTierForRating", () => {
       expect(LOL_ELO_TIERS[i].minRating).toBeGreaterThan(LOL_ELO_TIERS[i - 1].minRating);
     }
     expect(new Set(LOL_ELO_TIERS.map((t) => t.tier)).size).toBe(LOL_ELO_TIERS.length);
+  });
+});
+
+describe("eloRatingForStanding", () => {
+  it("places divisions and LP inside the tier band", () => {
+    // GOLD band is 1100..1250 (150 wide): IV 0LP at the floor, I 100LP at the ceiling.
+    expect(eloRatingForStanding({ tier: "GOLD", rank: "IV", leaguePoints: 0 })).toBe(1100);
+    expect(eloRatingForStanding({ tier: "GOLD", rank: "II", leaguePoints: 50 })).toBe(1194);
+    expect(eloRatingForStanding({ tier: "gold", rank: "I", leaguePoints: 100 })).toBe(1250);
+  });
+
+  it("scales apex tiers by LP and never leaves the tier", () => {
+    expect(eloRatingForStanding({ tier: "MASTER", rank: "I", leaguePoints: 0 })).toBe(1700);
+    expect(eloRatingForStanding({ tier: "MASTER", rank: "I", leaguePoints: 250 })).toBe(1775);
+    expect(eloRatingForStanding({ tier: "CHALLENGER", rank: "I", leaguePoints: 1500 })).toBe(2150);
+  });
+
+  it("round-trips through eloTierForRating and rejects unknown tiers", () => {
+    for (const t of LOL_ELO_TIERS) {
+      const rating = eloRatingForStanding({ tier: t.tier, rank: "III", leaguePoints: 40 })!;
+      expect(eloTierForRating(rating)).toBe(t.tier);
+    }
+    expect(eloRatingForStanding({ tier: "UNRANKED", rank: "", leaguePoints: 0 })).toBeUndefined();
   });
 });

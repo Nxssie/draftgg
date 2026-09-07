@@ -76,3 +76,38 @@ export function eloTierForRating(rating: number): string {
   }
   return tier;
 }
+
+/** Divisions within a non-apex tier, worst first. */
+const ELO_DIVISIONS = ["IV", "III", "II", "I"];
+/** Apex tiers have no divisions; LP alone positions the player inside the band. */
+const APEX_TIERS = new Set(["MASTER", "GRANDMASTER", "CHALLENGER"]);
+/** LP at which an apex-tier player is placed at the top of their tier band. */
+const APEX_LP_SPAN = 500;
+
+/**
+ * Inverse of eloTierForRating: places a real league-v4 standing on the
+ * ladder's rating scale, so the solo ladder can start a player where Riot
+ * currently has them instead of at a flat startRating. Within a tier band
+ * each division takes a quarter and LP (0-100) the fraction inside it; apex
+ * tiers scale LP over APEX_LP_SPAN. Unknown tiers return undefined — the
+ * caller falls back to the default start.
+ */
+export function eloRatingForStanding(standing: { tier: string; rank: string; leaguePoints: number }): number | undefined {
+  const tier = standing.tier.toUpperCase();
+  const index = LOL_ELO_TIERS.findIndex((t) => t.tier === tier);
+  if (index < 0) return undefined;
+  const min = LOL_ELO_TIERS[index].minRating;
+  const next = LOL_ELO_TIERS[index + 1]?.minRating;
+  // Challenger has no ceiling; give it the same band width as the tier below.
+  const band = next !== undefined ? next - min : min - LOL_ELO_TIERS[index - 1].minRating;
+
+  let fraction: number;
+  if (APEX_TIERS.has(tier)) {
+    fraction = Math.min(1, Math.max(0, standing.leaguePoints) / APEX_LP_SPAN);
+  } else {
+    const division = Math.max(0, ELO_DIVISIONS.indexOf(standing.rank.toUpperCase()));
+    const lp = Math.min(100, Math.max(0, standing.leaguePoints)) / 100;
+    fraction = (division + lp) / ELO_DIVISIONS.length;
+  }
+  return Math.round(min + band * fraction);
+}
