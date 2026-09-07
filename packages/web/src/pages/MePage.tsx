@@ -47,13 +47,41 @@ type EloSeasonSummary = {
   losses: number;
 };
 
+type LadderId = "normal" | "solo" | "flex";
+
+/**
+ * Switch order and copy. Mirrors LOL_ELO_LADDERS on the server; a ladder
+ * the API didn't return is shown as an empty state rather than hidden, so
+ * the same three options are always there to discover.
+ */
+const LADDER_OPTIONS: { id: LadderId; label: string; hint: string; empty: string }[] = [
+  {
+    id: "normal",
+    label: "Normals",
+    hint: "Normal Draft / Blind / Quickplay only — your real MMR is untouched.",
+    empty: "No normal games tracked yet.",
+  },
+  {
+    id: "solo",
+    label: "Solo/Duo",
+    hint: "Starts from your real Solo/Duo rank when first tracked, then moves on results alone (no Riot LP involved) — compare it against your real rank to see whether the ladder is treating you fairly.",
+    empty: "No Solo/Duo games tracked yet.",
+  },
+  {
+    id: "flex",
+    label: "Flex",
+    hint: "Starts from your real Flex rank when first tracked, then moves on results alone. Five-stack results say less about you than Solo/Duo does.",
+    empty: "No Flex games tracked yet.",
+  },
+];
+
 type EloLadder = {
   puuid: string;
   gameName: string;
   tagLine: string;
   platform: string;
-  /** "normal" (SR normals) or "solo" (ranked solo/duo); each is an independent series. */
-  ladder: string;
+  /** "normal", "solo" or "flex"; each is an independent series. */
+  ladder: LadderId;
   ladderLabel: string;
   season: string;
   rating: number;
@@ -138,32 +166,80 @@ function EloSparkline({ history }: { history: EloHistoryPoint[] }) {
   );
 }
 
-function EloLadderCard({ ladder }: { ladder: EloLadder }) {
+function EloLadderCard({ account, ladders }: { account: { puuid: string; gameName: string; tagLine: string }; ladders: EloLadder[] }) {
+  // Until the user picks one, follow the first ladder that has games — derived
+  // rather than stored, because ladders arrive after the accounts do.
+  const [picked, setPicked] = useState<LadderId | null>(null);
+  const selected: LadderId = picked ?? ladders[0]?.ladder ?? "normal";
+  const option = LADDER_OPTIONS.find((o) => o.id === selected) ?? LADDER_OPTIONS[0];
+  const ladder = ladders.find((l) => l.ladder === selected);
+
+  const switcher = (
+    <ToggleGroup
+      value={[selected]}
+      onValueChange={(v) => {
+        if (v[0]) setPicked(v[0] as LadderId);
+      }}
+      size="sm"
+      aria-label="Personal ladder"
+    >
+      {LADDER_OPTIONS.map((o) => {
+        const has = ladders.some((l) => l.ladder === o.id);
+        return (
+          <ToggleGroupItem
+            key={o.id}
+            value={o.id}
+            className={`rounded-lg bg-transparent border-white/[0.06] ${has ? "" : "opacity-50"}`}
+            title={has ? undefined : o.empty}
+          >
+            {o.label}
+          </ToggleGroupItem>
+        );
+      })}
+    </ToggleGroup>
+  );
+
+  if (!ladder) {
+    return (
+      <div className="rounded-2xl border border-line bg-surface p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="eyebrow">
+            Personal Ladder · {account.gameName}#{account.tagLine}
+          </p>
+          {switcher}
+        </div>
+        <p className="mt-4 text-[13px] text-fg-subtle">{option.empty}</p>
+        <p className="mt-2 text-[11px] text-fg-faint">{option.hint}</p>
+      </div>
+    );
+  }
+
   const tierColor = TIER_COLORS[ladder.tier.toUpperCase()] ?? "rgba(190,197,204,0.5)";
   const winRate = ladder.games > 0 ? Math.round((ladder.wins / ladder.games) * 100) : 0;
   const pastSeasons = ladder.seasons.filter((s) => s.season !== ladder.season);
 
   return (
     <div className="rounded-2xl border border-line bg-surface p-6">
-      <div className="flex items-baseline justify-between gap-4">
-        <div>
-          <p className="eyebrow">
-            Personal Ladder · {ladder.ladderLabel} · Season {ladder.season}
-          </p>
-          <div className="mt-1.5 flex items-baseline gap-3">
-            <span className="text-[28px] font-mono font-semibold leading-none text-foreground">
-              {Math.round(ladder.rating)}
-            </span>
-            <span className="text-[13px] font-semibold uppercase tracking-wide" style={{ color: tierColor }}>
-              {ladder.tier}
-            </span>
-            <span
-              className="text-[13px] font-mono"
-              title="Hidden MMR — the visible rating chases it, like real ranked LP"
-            >
-              <span className="text-fg-subtle">mmr</span> {Math.round(ladder.mmr)}
-            </span>
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="eyebrow">
+          Personal Ladder · {account.gameName}#{account.tagLine} · Season {ladder.season}
+        </p>
+        {switcher}
+      </div>
+      <div className="mt-3 flex items-baseline justify-between gap-4">
+        <div className="flex items-baseline gap-3">
+          <span className="text-[28px] font-mono font-semibold leading-none text-foreground">
+            {Math.round(ladder.rating)}
+          </span>
+          <span className="text-[13px] font-semibold uppercase tracking-wide" style={{ color: tierColor }}>
+            {ladder.tier}
+          </span>
+          <span
+            className="text-[13px] font-mono"
+            title="Hidden MMR — the visible rating chases it, like real ranked LP"
+          >
+            <span className="text-fg-subtle">mmr</span> {Math.round(ladder.mmr)}
+          </span>
         </div>
         <div className="text-right">
           <p className="text-label text-fg-subtle">
@@ -185,11 +261,8 @@ function EloLadderCard({ ladder }: { ladder: EloLadder }) {
         <EloSparkline history={ladder.history} />
       </div>
       <p className="mt-2 text-[11px] text-fg-faint">
-        Solid: rating · dashed: MMR —{" "}
-        {ladder.ladder === "solo"
-          ? "starts from your real Solo/Duo rank when first tracked, then moves on results alone (no Riot LP involved) — compare it against your real rank to see whether the ladder is treating you fairly."
-          : "Normal Draft / Blind / Quickplay only, your real MMR is untouched."}{" "}
-        Each season starts from a soft reset of your final MMR, so a good last season means a higher start.
+        Solid: rating · dashed: MMR — {option.hint} Each season starts from a soft reset of your final MMR, so a
+        good last season means a higher start.
       </p>
       {pastSeasons.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-2 border-t border-line pt-3">
@@ -392,9 +465,9 @@ export function MePage() {
     <div className="space-y-8">
       <PageHeader eyebrow="Solo Queue" title="My Matches" />
 
-      {/* Personal ELO ladders: normals and solo queue, one card each per account */}
-      {ladders.map((ladder) => (
-        <EloLadderCard key={`${ladder.puuid}:${ladder.ladder}`} ladder={ladder} />
+      {/* Personal ELO ladders: one card per linked account, switchable between normals / solo / flex */}
+      {accounts.map((a) => (
+        <EloLadderCard key={a.puuid} account={a} ladders={ladders.filter((l) => l.puuid === a.puuid)} />
       ))}
 
       {/* Linked accounts */}
