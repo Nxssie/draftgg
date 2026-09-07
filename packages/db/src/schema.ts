@@ -492,6 +492,10 @@ export const personalEloHistory = pgTable(
   "personal_elo_history",
   {
     puuid: text("puuid").notNull(),
+    // Which personal ladder the row belongs to ("normal" = SR normals, "solo" =
+    // ranked solo/duo). Queue sets are disjoint per ladder, so a matchId still
+    // maps to one row per puuid; the column is in the PK for the per-ladder fold.
+    ladder: text("ladder").notNull().default("normal"),
     matchId: text("match_id").notNull(),
     gameId: text("game_id")
       .notNull()
@@ -509,18 +513,21 @@ export const personalEloHistory = pgTable(
     playedAt: integer("played_at").notNull(),
   },
   (t) => [
-    primaryKey({ columns: [t.puuid, t.matchId] }),
+    primaryKey({ columns: [t.puuid, t.ladder, t.matchId] }),
     index("personal_elo_history_played_idx").on(t.puuid, t.playedAt),
+    // The match-history join looks rows up by (puuid, matchId) without a ladder.
+    index("personal_elo_history_match_idx").on(t.puuid, t.matchId),
   ],
 );
 
-// Season archive: one summary row per (puuid, season) with games — the
+// Season archive: one summary row per (puuid, ladder, season) with games — the
 // end-of-season record that survives resets. The worker upserts it on every
 // recompute; a season with no games has no row.
 export const personalEloSeasons = pgTable(
   "personal_elo_seasons",
   {
     puuid: text("puuid").notNull(),
+    ladder: text("ladder").notNull().default("normal"),
     season: text("season").notNull(), // e.g. "2026"
     gameId: text("game_id")
       .notNull()
@@ -536,7 +543,7 @@ export const personalEloSeasons = pgTable(
     lastGameAt: integer("last_game_at").notNull(),
     updatedAt: integer("updated_at").notNull().$defaultFn(() => Math.floor(Date.now() / 1000)),
   },
-  (t) => [primaryKey({ columns: [t.puuid, t.season] })],
+  (t) => [primaryKey({ columns: [t.puuid, t.ladder, t.season] })],
 );
 
 // ── External IDs ─────────────────────────────────────────
