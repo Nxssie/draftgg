@@ -22,9 +22,13 @@ describe("LOL_NORMAL_ELO_QUEUE_IDS", () => {
 });
 
 describe("LOL_ELO_LADDERS", () => {
-  it("has a normal and a solo ladder with disjoint queue sets", () => {
-    expect(LOL_ELO_LADDER_IDS).toEqual(["normal", "solo"]);
+  it("has normal, solo and flex ladders with disjoint queue sets", () => {
+    expect(LOL_ELO_LADDER_IDS).toEqual(["normal", "solo", "flex"]);
     expect([...LOL_SOLO_ELO_QUEUE_IDS]).toEqual([420]);
+    expect([...LOL_ELO_LADDERS.flex.queueIds]).toEqual([440]);
+    expect(LOL_ELO_LADDERS.normal.anchorQueue).toBeUndefined();
+    expect(LOL_ELO_LADDERS.solo.anchorQueue).toBe("RANKED_SOLO_5x5");
+    expect(LOL_ELO_LADDERS.flex.anchorQueue).toBe("RANKED_FLEX_SR");
     const all = LOL_ELO_LADDER_IDS.flatMap((l) => [...LOL_ELO_LADDERS[l].queueIds]);
     expect(new Set(all).size).toBe(all.length);
   });
@@ -33,7 +37,7 @@ describe("LOL_ELO_LADDERS", () => {
     expect(lolEloLadderForQueue(400)).toBe("normal");
     expect(lolEloLadderForQueue(490)).toBe("normal");
     expect(lolEloLadderForQueue(420)).toBe("solo");
-    expect(lolEloLadderForQueue(440)).toBeUndefined(); // flex
+    expect(lolEloLadderForQueue(440)).toBe("flex");
     expect(lolEloLadderForQueue(450)).toBeUndefined(); // ARAM
   });
 });
