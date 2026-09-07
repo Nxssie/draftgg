@@ -2,7 +2,14 @@ import { Hono } from "hono";
 import { db, schema } from "@draftgg/db";
 import { eq, and, desc, inArray, count, sql } from "drizzle-orm";
 import { AccountNotFoundError, registry } from "@draftgg/core";
-import { computePersonalMatchRating, eloTierForRating, type LolPersonalStats } from "@draftgg/game-lol";
+import {
+  computePersonalMatchRating,
+  eloTierForRating,
+  LOL_ELO_LADDER_IDS,
+  LOL_ELO_LADDERS,
+  type LolEloLadder,
+  type LolPersonalStats,
+} from "@draftgg/game-lol";
 import { getUser } from "./auth";
 import { enqueue } from "../lib/queue";
 import { ensureItemEventsBackfilled, fetchMatchupData } from "../lib/match-detail";
@@ -127,7 +134,7 @@ meRoutes.post("/api/me/game-accounts/:platform/sync", async (c) => {
   return c.json({ ok: true });
 });
 
-// ── GET /api/me/elo — personal ELO ladder (SR normal games) ──
+// ── GET /api/me/elo — personal ELO ladders (SR normals, ranked solo/duo) ──
 meRoutes.get("/api/me/elo", async (c) => {
   const user = await getUser(c);
   if (!user) return c.json({ error: "Login required" }, 401);
@@ -146,6 +153,8 @@ meRoutes.get("/api/me/elo", async (c) => {
     gameName: string;
     tagLine: string;
     platform: string;
+    ladder: LolEloLadder;
+    ladderLabel: string;
     season: string;
     rating: number;
     mmr: number;
@@ -167,13 +176,16 @@ meRoutes.get("/api/me/elo", async (c) => {
       losses: number;
     }[];
   }[] = [];
-  for (const account of accounts) {
+  // Ladder order is the display order: normals first, then solo queue.
+  for (const account of accounts) for (const ladder of LOL_ELO_LADDER_IDS) {
+    const ownLadder = and(eq(schema.personalEloHistory.puuid, account.puuid), eq(schema.personalEloHistory.ladder, ladder));
+
     // Season DESC, then gamesPlayed DESC (per-season counter): the latest row
     // needs no playedAt/matchId tiebreaker and is independent of collation.
     const [latest] = await db
       .select()
       .from(schema.personalEloHistory)
-      .where(eq(schema.personalEloHistory.puuid, account.puuid))
+      .where(ownLadder)
       .orderBy(desc(schema.personalEloHistory.season), desc(schema.personalEloHistory.gamesPlayed))
       .limit(1);
     if (!latest) continue;
@@ -184,17 +196,17 @@ meRoutes.get("/api/me/elo", async (c) => {
         wins: sql<number>`sum(case when ${schema.personalEloHistory.win} then 1 else 0 end)`,
       })
       .from(schema.personalEloHistory)
-      .where(eq(schema.personalEloHistory.puuid, account.puuid));
+      .where(ownLadder);
 
     const [seasonPeak] = await db
       .select({ peak: sql<number>`max(${schema.personalEloHistory.ratingAfter})` })
       .from(schema.personalEloHistory)
-      .where(and(eq(schema.personalEloHistory.puuid, account.puuid), eq(schema.personalEloHistory.season, latest.season)));
+      .where(and(ownLadder, eq(schema.personalEloHistory.season, latest.season)));
 
     const seasonArchive = await db
       .select()
       .from(schema.personalEloSeasons)
-      .where(eq(schema.personalEloSeasons.puuid, account.puuid))
+      .where(and(eq(schema.personalEloSeasons.puuid, account.puuid), eq(schema.personalEloSeasons.ladder, ladder)))
       .orderBy(desc(schema.personalEloSeasons.season));
 
     const history = await db
@@ -208,7 +220,7 @@ meRoutes.get("/api/me/elo", async (c) => {
         win: schema.personalEloHistory.win,
       })
       .from(schema.personalEloHistory)
-      .where(eq(schema.personalEloHistory.puuid, account.puuid))
+      .where(ownLadder)
       .orderBy(desc(schema.personalEloHistory.season), desc(schema.personalEloHistory.gamesPlayed))
       .limit(historyLimit);
 
@@ -234,6 +246,8 @@ meRoutes.get("/api/me/elo", async (c) => {
       gameName: account.gameName,
       tagLine: account.tagLine,
       platform: account.platform,
+      ladder,
+      ladderLabel: LOL_ELO_LADDERS[ladder].label,
       season: latest.season,
       rating: latest.ratingAfter,
       mmr: latest.mmrAfter,
@@ -299,7 +313,8 @@ meRoutes.get("/api/me/matches", async (c) => {
       deaths: schema.personalMatches.deaths,
       assists: schema.personalMatches.assists,
       stats: schema.personalMatches.stats,
-      // Null for matches outside the personal ELO ladder (ranked, ARAM, remakes).
+      // Null for matches outside every personal ELO ladder (flex, ARAM, remakes).
+      // Ladder queue sets are disjoint, so the (puuid, matchId) join is one row.
       eloAfter: schema.personalEloHistory.ratingAfter,
       eloDelta: schema.personalEloHistory.delta,
     })
