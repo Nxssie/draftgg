@@ -31,7 +31,7 @@ export type MatchHistoryMatch = {
   assists: number;
   stats: MatchHistoryStats;
   rating: number | null;
-  /** Personal ELO ladder movement; present only for ladder-eligible normal games. */
+  /** Personal ELO ladder movement (normals or solo queue ladder); absent for other queues. */
   eloAfter?: number | null;
   eloDelta?: number | null;
 };

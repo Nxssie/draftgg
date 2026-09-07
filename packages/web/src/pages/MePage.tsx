@@ -52,6 +52,9 @@ type EloLadder = {
   gameName: string;
   tagLine: string;
   platform: string;
+  /** "normal" (SR normals) or "solo" (ranked solo/duo); each is an independent series. */
+  ladder: string;
+  ladderLabel: string;
   season: string;
   rating: number;
   mmr: number;
@@ -144,7 +147,9 @@ function EloLadderCard({ ladder }: { ladder: EloLadder }) {
     <div className="rounded-2xl border border-line bg-surface p-6">
       <div className="flex items-baseline justify-between gap-4">
         <div>
-          <p className="eyebrow">Personal Ladder · Season {ladder.season}</p>
+          <p className="eyebrow">
+            Personal Ladder · {ladder.ladderLabel} · Season {ladder.season}
+          </p>
           <div className="mt-1.5 flex items-baseline gap-3">
             <span className="text-[28px] font-mono font-semibold leading-none text-foreground">
               {Math.round(ladder.rating)}
@@ -180,7 +185,10 @@ function EloLadderCard({ ladder }: { ladder: EloLadder }) {
         <EloSparkline history={ladder.history} />
       </div>
       <p className="mt-2 text-[11px] text-fg-faint">
-        Solid: rating · dashed: MMR — Normal Draft / Blind / Quickplay only, your real MMR is untouched.
+        Solid: rating · dashed: MMR —{" "}
+        {ladder.ladder === "solo"
+          ? "recomputed from your Solo/Duo results alone (no Riot LP involved), so compare it against your real rank to see whether the ladder is treating you fairly."
+          : "Normal Draft / Blind / Quickplay only, your real MMR is untouched."}{" "}
         Each season starts from a soft reset of your final MMR, so a good last season means a higher start.
       </p>
       {pastSeasons.length > 0 && (
@@ -384,9 +392,9 @@ export function MePage() {
     <div className="space-y-8">
       <PageHeader eyebrow="Solo Queue" title="My Matches" />
 
-      {/* Personal ELO ladder over normal games */}
+      {/* Personal ELO ladders: normals and solo queue, one card each per account */}
       {ladders.map((ladder) => (
-        <EloLadderCard key={ladder.puuid} ladder={ladder} />
+        <EloLadderCard key={`${ladder.puuid}:${ladder.ladder}`} ladder={ladder} />
       ))}
 
       {/* Linked accounts */}
