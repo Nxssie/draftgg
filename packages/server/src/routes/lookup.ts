@@ -2,7 +2,6 @@ import { Hono } from "hono";
 import { registry, AccountNotFoundError, type LiveGame } from "@draftgg/core";
 import { RiotApiError, computePersonalMatchRating, type LolPersonalStats } from "@draftgg/game-lol";
 import { clientIp, tryLookup, createLookupCache } from "../lib/lookup-rate-limit";
-import { fetchLastMatchStats } from "../lib/live-game";
 
 /**
  * Free-text player lookup — resolve any Riot ID (GameName#Tag + platform),
@@ -98,19 +97,8 @@ lookupRoutes.get("/api/lookup/:gameId/live-game", async (c) => {
     throw err;
   }
 
-  // Same enrichment as the leaderboard live-game route: tracked participants
-  // get their last ranked match as a stand-in for live KDA/CS/gold, which
-  // the spectator feed does not carry.
-  const lastStats = liveGame
-    ? await fetchLastMatchStats(
-        liveGame.participants.map((p) => p.puuid),
-        new Map(liveGame.participants.map((p) => [p.puuid, p.championId])),
-        Object.values(plugin.rankedQueueMatchIds ?? {}),
-      )
-    : {};
-
   liveGameCache.set(cacheKey, liveGame);
-  return c.json({ liveGame, lastStats });
+  return c.json({ liveGame });
 });
 
 const liveGameCache = createLookupCache<LiveGame | null>();

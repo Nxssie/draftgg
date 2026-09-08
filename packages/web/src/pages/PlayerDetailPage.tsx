@@ -4,7 +4,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { TierBadge, TIER_COLORS } from "@/components/TierBadge";
 import { ArrowClockwiseIcon, CollapseIcon, ExpandIcon } from "@/components/icons";
 import { MatchHistoryRow, QUEUE_FILTER_OPTIONS, type MatchHistoryMatch, type QueueFilter } from "@/components/MatchHistoryRow";
-import { FinishedGamePanel, LiveGamePanel, type FinishedGameResult, type LiveGame, type LastMatchStats } from "@/components/LiveGamePanel";
+import { FinishedGamePanel, LiveGamePanel, type FinishedGameResult, type LiveGame } from "@/components/LiveGamePanel";
 import { useDdragonVersion } from "@/components/RiotIcons";
 import { formatRelative } from "@/lib/format";
 import { EmptyState } from "@/components/EmptyState";
@@ -389,7 +389,6 @@ export function PlayerDetailPage() {
   const [endedLive, setEndedLive] = useState<LiveGame | null>(null);
   const [endedResult, setEndedResult] = useState<FinishedGameResult | null>(null);
   const [resultUnavailable, setResultUnavailable] = useState(false);
-  const [liveLastStats, setLiveLastStats] = useState<Record<string, LastMatchStats> | null>(null);
   const [liveQueueLabel, setLiveQueueLabel] = useState<string | null>(null);
   // Which chart (if any) the user has expanded to full width; the other
   // stays at its default half-width and simply wraps to the next row.
@@ -472,7 +471,6 @@ export function PlayerDetailPage() {
             liveRef.current = null;
             setLiveGame(null);
           }
-          setLiveLastStats(d.lastStats ?? null);
           setLiveQueueLabel(d.queueLabel ?? null);
         })
         .catch(() => {});
@@ -734,7 +732,6 @@ export function PlayerDetailPage() {
       {liveGame ? (
         <LiveGamePanel
           liveGame={liveGame}
-          lastStats={liveLastStats}
           queueLabel={liveQueueLabel}
           ddragonVersion={ddragonVersion}
         />

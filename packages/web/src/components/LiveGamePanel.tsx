@@ -29,23 +29,6 @@ export type RankedStanding = {
   losses: number;
 };
 
-// Last ranked match of a tracked participant — the stand-in for in-game
-// KDA/CS/gold, which Riot's public spectator API does not expose live.
-export type LastMatchStats = {
-  championId: number;
-  championName: string;
-  kills: number;
-  deaths: number;
-  assists: number;
-  cs: number;
-  goldEarned: number;
-  win: boolean;
-  playedAt: number;
-  queueId: number;
-  durationSec: number;
-  onChampion: boolean;
-};
-
 export type LiveGame = {
   gameId: string;
   platformId: string;
@@ -307,13 +290,11 @@ function ChampionSquare({
 function ParticipantRow({
   p,
   knownRank,
-  lastStats,
   version,
   data,
 }: {
   p: LiveGameParticipant;
   knownRank: RankedStanding | undefined;
-  lastStats: LastMatchStats | undefined;
   version: string;
   data: DdragonData | null;
 }) {
@@ -323,12 +304,6 @@ function ParticipantRow({
 
   const spellIds = [p.spell1Id, p.spell2Id].filter((id) => id > 0);
   const keystoneId = p.perks?.perkIds?.[0];
-
-  // Label stands in for the live stats Riot does not expose; the tooltip
-  // says exactly where they come from so nobody reads them as in-game.
-  const statsTitle = lastStats
-    ? `${lastStats.win ? "Win" : "Loss"} · ${lastStats.onChampion ? `last ranked game on ${lastStats.championName}` : "last ranked game"} · ${new Date(lastStats.playedAt * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`
-    : undefined;
 
   return (
     <div className="flex items-center gap-2.5 min-w-0">
@@ -354,25 +329,6 @@ function ParticipantRow({
           {championName && <span className="text-[10px] truncate text-fg-subtle">{championName}</span>}
           <RankChip standing={knownRank} />
         </div>
-        {lastStats && (
-          <div
-            className="flex items-center gap-1.5 font-mono text-[10px] text-fg-subtle"
-            title={statsTitle}
-          >
-            <span style={{ color: lastStats.win ? "#86efac" : "#fca5a5" }}>
-              {lastStats.kills}
-              <span className="text-fg-glyph">/</span>
-              <span className="text-primary">{lastStats.deaths}</span>
-              <span className="text-fg-glyph">/</span>
-              {lastStats.assists}
-            </span>
-            <span className="text-fg-glyph">·</span>
-            <span>{lastStats.cs} cs</span>
-            <span className="text-fg-glyph">·</span>
-            <span>{(lastStats.goldEarned / 1000).toFixed(1)}k</span>
-            <span className="text-fg-ghost">· last ranked</span>
-          </div>
-        )}
       </div>
 
       <div className="flex items-center gap-1 shrink-0">
@@ -406,12 +362,10 @@ function ParticipantRow({
 
 export function LiveGamePanel({
   liveGame,
-  lastStats,
   queueLabel,
   ddragonVersion,
 }: {
   liveGame: LiveGame;
-  lastStats?: Record<string, LastMatchStats> | null;
   queueLabel?: string | null;
   ddragonVersion?: string | null;
 }) {
@@ -461,7 +415,6 @@ export function LiveGamePanel({
             key={p.puuid || `${p.teamId}-${p.summonerName}`}
             p={p}
             knownRank={rankFor(p.puuid)}
-            lastStats={lastStats?.[p.puuid]}
             version={version}
             data={data}
           />
@@ -519,8 +472,8 @@ export function LiveGamePanel({
           )}
         </div>
         <p className="mt-2 text-[10px] text-fg-ghost">
-          Ranks are live (league-v4); KDA/CS/gold shown are from each tracked player's last ranked game — Riot's public
-          API does not expose in-game stats.
+          Ranks are live (league-v4). Riot's public API does not expose in-game stats — the real
+          result appears here as soon as the game ends.
         </p>
       </div>
     </div>

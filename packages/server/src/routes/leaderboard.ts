@@ -6,7 +6,6 @@ import { RiotApiError, computePersonalMatchRating, type LolPersonalStats } from 
 import { enqueue } from "../lib/queue";
 import { forceUpdateRemainingSec, tryTriggerForceUpdate } from "../lib/force-update-limit";
 import { createTtlCache } from "../lib/lookup-rate-limit";
-import { fetchLastMatchStats } from "../lib/live-game";
 import { ensureItemEventsBackfilled, fetchMatchupData } from "../lib/match-detail";
 
 export const leaderboardRoutes = new Hono();
@@ -526,9 +525,9 @@ leaderboardRoutes.post("/api/leaderboards/ranked/players/:puuid/update", async (
 // The live game this tracked player is currently in, or `{ liveGame: null }`
 // when idle. Public, like the rest of this player's data. Participant ranks
 // are NOT included here — the panel fetches them from /live-ranks (league-v4,
-// cached 15 min) so the 30s live poll stays one cheap spectator call. What is
-// included is `lastStats`: each tracked participant's last ranked match as a
-// stand-in for the KDA/CS/gold Riot's public API does not expose live.
+// cached 15 min) so the 30s live poll stays one cheap spectator call. Only
+// lobby data is included: Riot's public API exposes no in-game stats, so the
+// panel stays honest and the real result comes from /live-game/result.
 leaderboardRoutes.get("/api/leaderboards/ranked/players/:puuid/live-game", async (c) => {
   const { puuid } = c.req.param();
   const gameId = c.req.query("gameId") ?? "lol";
@@ -559,14 +558,6 @@ leaderboardRoutes.get("/api/leaderboards/ranked/players/:puuid/live-game", async
     liveGameCache.set(cacheKey, liveGame);
   }
 
-  const lastStats = liveGame
-    ? await fetchLastMatchStats(
-        liveGame.participants.map((p) => p.puuid),
-        new Map(liveGame.participants.map((p) => [p.puuid, p.championId])),
-        Object.values(plugin.rankedQueueMatchIds ?? {}),
-      )
-    : {};
-
   // Map the game's queue id to a label when it's one of the ranked queues;
   // otherwise the panel shows the raw gameQueueConfigId (custom games etc.).
   const queueIdToType = Object.fromEntries(
@@ -578,7 +569,6 @@ leaderboardRoutes.get("/api/leaderboards/ranked/players/:puuid/live-game", async
 
   return c.json({
     liveGame,
-    lastStats,
     queue: queueType ?? null,
     queueLabel: queueLabel ?? null,
   });
