@@ -21,6 +21,20 @@ const MATCHES_PAGE_MAX = 100;
 // Riot call per 30s per server instance.
 const liveGameCache = createTtlCache<LiveGame | null>(30_000);
 
+type DuoStats = {
+  puuid: string;
+  account: { gameName: string; tagLine: string; platform: string; profileIconId: number | null };
+  games: number;
+  wins: number;
+  losses: number;
+  lastPlayedAt: number;
+};
+
+// Duo aggregates scan the player's whole synced match history (one JSONB
+// participants array per row) on a public endpoint — cache for a few
+// minutes so reloads and React double-effects don't re-scan.
+const duosCache = createTtlCache<DuoStats[]>(5 * 60_000);
+
 // Fetches one page of a player's match history (recent-first), each row
 // rated the same way as /api/me/matches. Fetches limit+1 rows so the caller
 // can tell whether another page exists without a count query. queueId
@@ -77,6 +91,76 @@ async function fetchMatchesPage(
       : page.map((m) => ({ ...m, rating: null }));
 
   return { matches: rated, hasMore: rows.length > limit };
+}
+
+// Winrate with every other ranked-pool player: for each of the player's
+// matches, a pool puuid on the same team is one shared game. Computed from
+// the player's rows only (participants carries the whole lobby), so a duo
+// game counts once regardless of whether the partner has synced. Remakes
+// are excluded; pre-v3 rows with empty participants can't contribute.
+async function computeDuoStats(gameId: string, puuid: string): Promise<DuoStats[]> {
+  const poolRows = await db
+    .select({
+      puuid: schema.rankedStandings.puuid,
+      gameName: schema.linkedGameAccounts.gameName,
+      tagLine: schema.linkedGameAccounts.tagLine,
+      platform: schema.linkedGameAccounts.platform,
+      profileIconId: schema.linkedGameAccounts.profileIconId,
+    })
+    .from(schema.rankedStandings)
+    .innerJoin(schema.linkedGameAccounts, eq(schema.rankedStandings.puuid, schema.linkedGameAccounts.puuid))
+    .where(eq(schema.rankedStandings.gameId, gameId));
+
+  // One account can hold standings in several queues — one identity each.
+  const pool = new Map<string, DuoStats["account"]>();
+  for (const row of poolRows) {
+    if (row.puuid !== puuid && !pool.has(row.puuid)) {
+      pool.set(row.puuid, {
+        gameName: row.gameName,
+        tagLine: row.tagLine,
+        platform: row.platform,
+        profileIconId: row.profileIconId,
+      });
+    }
+  }
+  if (pool.size === 0) return [];
+
+  const rows = await db
+    .select({
+      playedAt: schema.personalMatches.playedAt,
+      win: schema.personalMatches.win,
+      remade: schema.personalMatches.remade,
+      participants: schema.personalMatches.participants,
+    })
+    .from(schema.personalMatches)
+    .where(eq(schema.personalMatches.puuid, puuid))
+    .orderBy(desc(schema.personalMatches.playedAt));
+
+  const agg = new Map<string, { games: number; wins: number; lastPlayedAt: number }>();
+  for (const m of rows) {
+    if (m.remade || m.participants.length === 0) continue;
+    const ownTeamId = m.participants.find((p) => p.puuid === puuid)?.teamId;
+    if (ownTeamId === undefined) continue;
+    for (const p of m.participants) {
+      if (p.puuid === puuid || p.teamId !== ownTeamId || !pool.has(p.puuid)) continue;
+      const a = agg.get(p.puuid) ?? { games: 0, wins: 0, lastPlayedAt: 0 };
+      a.games += 1;
+      if (m.win) a.wins += 1;
+      a.lastPlayedAt = Math.max(a.lastPlayedAt, m.playedAt);
+      agg.set(p.puuid, a);
+    }
+  }
+
+  return [...agg.entries()]
+    .map(([duoPuuid, a]) => ({
+      puuid: duoPuuid,
+      account: pool.get(duoPuuid)!,
+      games: a.games,
+      wins: a.wins,
+      losses: a.games - a.wins,
+      lastPlayedAt: a.lastPlayedAt,
+    }))
+    .sort((x, y) => y.games - x.games || y.wins / y.games - x.wins / x.games || y.lastPlayedAt - x.lastPlayedAt);
 }
 
 // ── GET /api/leaderboards/ranked — per-queue ranked ladder ─
@@ -285,6 +369,36 @@ leaderboardRoutes.get("/api/leaderboards/ranked/players/:puuid", async (c) => {
     // page uses it to disable its Sync button across reloads.
     forceUpdateWaitSec: forceUpdateRemainingSec(puuid),
   });
+});
+
+// ── GET /api/leaderboards/ranked/players/:puuid/duos — winrate per ranked-pool partner ──
+// Shared games (same team, any queue, remakes excluded) with every other
+// tracked player, from the player's own synced matches. Public, like the
+// rest of this player's data.
+leaderboardRoutes.get("/api/leaderboards/ranked/players/:puuid/duos", async (c) => {
+  const gameId = c.req.query("gameId") ?? "lol";
+
+  try {
+    registry.getPlugin(gameId);
+  } catch {
+    return c.json({ error: `Unknown game: ${gameId}` }, 404);
+  }
+
+  const { puuid } = c.req.param();
+  const [account] = await db
+    .select({ puuid: schema.linkedGameAccounts.puuid })
+    .from(schema.linkedGameAccounts)
+    .where(and(eq(schema.linkedGameAccounts.puuid, puuid), eq(schema.linkedGameAccounts.gameId, gameId)))
+    .limit(1);
+  if (!account) return c.json({ error: "Player not found" }, 404);
+
+  const cacheKey = `${gameId}:${puuid}`;
+  const cached = duosCache.get(cacheKey);
+  if (cached) return c.json({ duos: cached });
+
+  const duos = await computeDuoStats(gameId, puuid);
+  duosCache.set(cacheKey, duos);
+  return c.json({ duos });
 });
 
 // ── GET /api/leaderboards/ranked/players/:puuid/matches — match history page ─

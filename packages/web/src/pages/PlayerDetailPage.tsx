@@ -28,6 +28,15 @@ type RankedResult = {
   win: boolean;
 };
 
+type DuoEntry = {
+  puuid: string;
+  account: { gameName: string; tagLine: string; platform: string; profileIconId: number | null };
+  games: number;
+  wins: number;
+  losses: number;
+  lastPlayedAt: number;
+};
+
 type PlayerData = {
   gameId: string;
   queue: string;
@@ -379,7 +388,19 @@ export function PlayerDetailPage() {
   // Which chart (if any) the user has expanded to full width; the other
   // stays at its default half-width and simply wraps to the next row.
   const [expandedChart, setExpandedChart] = useState<"ladder" | "winrate" | null>(null);
+  const [duos, setDuos] = useState<DuoEntry[] | null>(null);
   const ddragonVersion = useDdragonVersion();
+
+  // Duo winrates span every synced queue, so they load once per player and
+  // stay independent of the queue/day filters.
+  useEffect(() => {
+    if (!puuid) return;
+    setDuos(null);
+    fetch(`/api/leaderboards/ranked/players/${encodeURIComponent(puuid)}/duos`)
+      .then((r) => r.json())
+      .then((d) => setDuos(d.duos ?? []))
+      .catch(() => setDuos([]));
+  }, [puuid]);
 
   const playerUrl = (p: string, q: string | null) =>
     `/api/leaderboards/ranked/players/${encodeURIComponent(p)}` +
@@ -729,6 +750,78 @@ export function PlayerDetailPage() {
             )}
           </div>
         </div>
+      </div>
+
+      {/* Duo winrates — shared games with other ranked-pool players */}
+      <div className="rounded-2xl border border-line bg-surface p-5">
+        <div className="mb-4">
+          <p className="eyebrow">Duo Winrates</p>
+          <p className="mt-1 text-label text-fg-subtle">
+            Shared games with other ranked-pool players — any queue, remakes excluded
+          </p>
+        </div>
+
+        {duos === null ? (
+          <div className="space-y-2">
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="h-12 rounded-xl bg-white/[0.04]" />
+            ))}
+          </div>
+        ) : duos.length === 0 ? (
+          <EmptyState className="p-8">No shared games with tracked players yet.</EmptyState>
+        ) : (
+          <div className="space-y-1">
+            {duos.map((d) => {
+              const wr = Math.round((d.wins / d.games) * 100);
+              const color = wr >= 50 ? "#bfd0ca" : "#e0a0a0";
+              return (
+                <Link
+                  key={d.puuid}
+                  to={`/ranked/players/${d.puuid}?queue=RANKED_SOLO_5x5`}
+                  className="flex items-center gap-3 rounded-xl px-3 py-2 transition-colors hover:bg-white/[0.04]"
+                >
+                  <Avatar className="size-8 after:hidden">
+                    {d.account.profileIconId && ddragonVersion && (
+                      <AvatarImage
+                        src={`https://ddragon.leagueoflegends.com/cdn/${ddragonVersion}/img/profileicon/${d.account.profileIconId}.png`}
+                        alt={d.account.gameName}
+                        style={{ outline: "1px solid rgba(213,185,204,0.2)" }}
+                      />
+                    )}
+                    <AvatarFallback className="border border-primary-line bg-primary-tint text-[11px] font-medium text-primary">
+                      {d.account.gameName[0]?.toUpperCase()}
+                    </AvatarFallback>
+                  </Avatar>
+                  <div className="min-w-0">
+                    <p className="text-[14px] truncate text-foreground">
+                      {d.account.gameName}
+                      <span className="text-[rgba(210,213,216,0.3)]">#{d.account.tagLine}</span>
+                    </p>
+                    <p className="text-label truncate text-fg-subtle">{d.account.platform.toUpperCase()}</p>
+                  </div>
+                  <div className="ml-auto flex shrink-0 items-center gap-4">
+                    <p className="font-mono text-ui text-foreground">
+                      {d.wins}
+                      <span className="text-fg-glyph">–</span>
+                      {d.losses}
+                    </p>
+                    <div className="w-24">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="font-mono text-[13px]" style={{ color }}>
+                          {wr}%
+                        </span>
+                        <span className="font-mono text-[10px] text-fg-ghost">{d.games}g</span>
+                      </div>
+                      <div className="mt-1 h-1 rounded bg-white/[0.06]">
+                        <div className="h-1 rounded" style={{ width: `${wr}%`, background: color }} />
+                      </div>
+                    </div>
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Match history */}

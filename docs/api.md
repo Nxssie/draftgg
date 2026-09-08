@@ -239,6 +239,14 @@ Build tab data for this match — same shape and item-events-backfill behavior a
 · public · Same as `GET /api/me/matches/:matchId/matchup`, scoped to `:puuid`. `503` if the
 account's platform can't be resolved or personal tracking isn't configured.
 
+**`GET /api/leaderboards/ranked/players/:puuid/duos`** → `{ duos: [...] }` · public
+Winrate with every other ranked-pool player: shared games (same team, any queue,
+remakes excluded) aggregated from the player's own synced matches — a game counts
+once even if the partner hasn't synced. Each entry: `puuid`, `account`
+(`gameName`/`tagLine`/`platform`/`profileIconId`, no Discord fields), `games`,
+`wins`, `losses`, `lastPlayedAt`; only duos with ≥ 1 shared game, ordered by
+games then winrate. Cached ~5 min per player. `404` unknown game/player.
+
 ## Admin API (server, `/api/admin/*`)
 
 Guarded by the Discord allowlist `ADMIN_DISCORD_IDS` (see `packages/server/src/lib/admin.ts` —
