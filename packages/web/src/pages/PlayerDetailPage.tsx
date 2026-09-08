@@ -4,7 +4,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { TierBadge, TIER_COLORS } from "@/components/TierBadge";
 import { ArrowClockwiseIcon, CollapseIcon, ExpandIcon } from "@/components/icons";
 import { MatchHistoryRow, QUEUE_FILTER_OPTIONS, type MatchHistoryMatch, type QueueFilter } from "@/components/MatchHistoryRow";
-import { LiveGamePanel, type LiveGame, type LastMatchStats } from "@/components/LiveGamePanel";
+import { FinishedGamePanel, LiveGamePanel, type FinishedGameResult, type LiveGame, type LastMatchStats } from "@/components/LiveGamePanel";
 import { useDdragonVersion } from "@/components/RiotIcons";
 import { formatRelative } from "@/lib/format";
 import { EmptyState } from "@/components/EmptyState";
@@ -381,8 +381,14 @@ export function PlayerDetailPage() {
   const [loadingMoreMatches, setLoadingMoreMatches] = useState(false);
   const [matchQueueFilter, setMatchQueueFilter] = useState<QueueFilter>("all");
   // Live game state — polled every 30s (the server caches for 30s, so an
-  // idle player costs one Riot call per interval, not more).
+  // idle player costs one Riot call per interval, not more). The last live
+  // snapshot is kept after the game ends so the panel can show the real
+  // result once match-v5 publishes it.
   const [liveGame, setLiveGame] = useState<LiveGame | null>(null);
+  const liveRef = useRef<LiveGame | null>(null);
+  const [endedLive, setEndedLive] = useState<LiveGame | null>(null);
+  const [endedResult, setEndedResult] = useState<FinishedGameResult | null>(null);
+  const [resultUnavailable, setResultUnavailable] = useState(false);
   const [liveLastStats, setLiveLastStats] = useState<Record<string, LastMatchStats> | null>(null);
   const [liveQueueLabel, setLiveQueueLabel] = useState<string | null>(null);
   // Which chart (if any) the user has expanded to full width; the other
@@ -452,7 +458,20 @@ export function PlayerDetailPage() {
         .then((r) => r.json())
         .then((d) => {
           if (cancelled) return;
-          setLiveGame(d.liveGame ?? null);
+          const game = d.liveGame ?? null;
+          if (game) {
+            liveRef.current = game;
+            setLiveGame(game);
+            setEndedLive(null);
+            setEndedResult(null);
+            setResultUnavailable(false);
+          } else {
+            // Game over: keep the last snapshot so the panel can fetch and
+            // show the real result (see the result effect below).
+            if (liveRef.current) setEndedLive(liveRef.current);
+            liveRef.current = null;
+            setLiveGame(null);
+          }
           setLiveLastStats(d.lastStats ?? null);
           setLiveQueueLabel(d.queueLabel ?? null);
         })
@@ -465,6 +484,45 @@ export function PlayerDetailPage() {
       clearInterval(iv);
     };
   }, [puuid]);
+
+  // Real result of the game that just ended. match-v5 publishes it a couple
+  // of minutes late, so retry for ~5 minutes before giving up quietly — the
+  // game then appears in Match History on the next account sync anyway.
+  useEffect(() => {
+    if (!puuid || !endedLive || endedResult || resultUnavailable) return;
+    let cancelled = false;
+    const retry = (n: number) => {
+      if (n >= 10) {
+        setResultUnavailable(true);
+        return;
+      }
+      setTimeout(() => {
+        if (!cancelled) tryFetch(n + 1);
+      }, 30_000);
+    };
+    const tryFetch = (n: number) => {
+      fetch(
+        `/api/leaderboards/ranked/players/${encodeURIComponent(puuid)}/live-game/result` +
+          `?spectatorGameId=${encodeURIComponent(endedLive.gameId)}`,
+      )
+        .then((r) => r.json())
+        .then((d) => {
+          if (cancelled) return;
+          if (d.match) {
+            setEndedResult(d.match);
+            return;
+          }
+          retry(n);
+        })
+        .catch(() => {
+          if (!cancelled) retry(n);
+        });
+    };
+    tryFetch(0);
+    return () => {
+      cancelled = true;
+    };
+  }, [puuid, endedLive, endedResult, resultUnavailable]);
 
   function loadMoreMatches() {
     if (!puuid) return;
@@ -673,14 +731,22 @@ export function PlayerDetailPage() {
         )}
       </div>
 
-      {liveGame && (
+      {liveGame ? (
         <LiveGamePanel
           liveGame={liveGame}
           lastStats={liveLastStats}
           queueLabel={liveQueueLabel}
           ddragonVersion={ddragonVersion}
         />
-      )}
+      ) : endedLive ? (
+        <FinishedGamePanel
+          liveGame={endedLive}
+          result={endedResult}
+          queueLabel={liveQueueLabel}
+          resultUnavailable={resultUnavailable}
+          ddragonVersion={ddragonVersion}
+        />
+      ) : null}
 
       {/* LP + win-rate evolution — one shared time-range selector for both cards */}
       <div className="space-y-4">

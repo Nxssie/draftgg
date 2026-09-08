@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { db, schema } from "@draftgg/db";
 import { eq, and, desc, gte } from "drizzle-orm";
-import { registry, type LiveGame, type RankedStanding } from "@draftgg/core";
+import { registry, type LiveGame, type PersonalMatchup, type RankedStanding } from "@draftgg/core";
 import { RiotApiError, computePersonalMatchRating, type LolPersonalStats } from "@draftgg/game-lol";
 import { enqueue } from "../lib/queue";
 import { forceUpdateRemainingSec, tryTriggerForceUpdate } from "../lib/force-update-limit";
@@ -34,6 +34,13 @@ type DuoStats = {
 // participants array per row) on a public endpoint — cache for a few
 // minutes so reloads and React double-effects don't re-scan.
 const duosCache = createTtlCache<DuoStats[]>(5 * 60_000);
+
+// Real result of a live game that just ended, keyed by the match-v5 id built
+// from the spectator gameId. match-v5 lags a couple of minutes behind game
+// end: successes cache long (the result never changes), misses cache short
+// so the panel's retry picks the game up as soon as Riot publishes it.
+const endedGameResultCache = createTtlCache<PersonalMatchup>(30 * 60_000);
+const endedGameMissCache = createTtlCache<true>(60_000);
 
 // Fetches one page of a player's match history (recent-first), each row
 // rated the same way as /api/me/matches. Fetches limit+1 rows so the caller
@@ -575,6 +582,49 @@ leaderboardRoutes.get("/api/leaderboards/ranked/players/:puuid/live-game", async
     queue: queueType ?? null,
     queueLabel: queueLabel ?? null,
   });
+});
+
+// ── GET /api/leaderboards/ranked/players/:puuid/live-game/result ──
+// Real result of the game the live panel just watched end, addressed by the
+// spectator gameId the client kept from the last live poll. match-v5 needs
+// the platform-scoped id ("EUW1_<gameId>") and only publishes a finished
+// game a couple of minutes later — until then the route answers
+// `{ match: null }` (200) so the panel retries instead of surfacing an error.
+// Public, like the rest of this player's data.
+leaderboardRoutes.get("/api/leaderboards/ranked/players/:puuid/live-game/result", async (c) => {
+  const { puuid } = c.req.param();
+  const gameId = c.req.query("gameId") ?? "lol";
+  const spectatorGameId = Number(c.req.query("spectatorGameId"));
+  if (!Number.isFinite(spectatorGameId) || spectatorGameId <= 0) {
+    return c.json({ error: "spectatorGameId is required" }, 400);
+  }
+
+  const [account] = await db
+    .select({ platform: schema.linkedGameAccounts.platform })
+    .from(schema.linkedGameAccounts)
+    .where(and(eq(schema.linkedGameAccounts.puuid, puuid), eq(schema.linkedGameAccounts.gameId, gameId)))
+    .limit(1);
+  if (!account) return c.json({ error: "Player not found" }, 404);
+
+  const matchId = `${account.platform.toUpperCase()}_${spectatorGameId}`;
+  const cached = endedGameResultCache.get(matchId);
+  if (cached) return c.json({ match: cached });
+  if (endedGameMissCache.get(matchId)) return c.json({ match: null });
+
+  try {
+    const matchup = await fetchMatchupData(gameId, account.platform, matchId);
+    if (!matchup) return c.json({ match: null });
+    endedGameResultCache.set(matchId, matchup);
+    return c.json({ match: matchup });
+  } catch (err) {
+    // match-v5 404s until a finished game is published — the normal
+    // processing window after game end, not an error worth logging.
+    if (err instanceof RiotApiError && (err.status === 404 || err.status === 503)) {
+      endedGameMissCache.set(matchId, true);
+      return c.json({ match: null });
+    }
+    throw err;
+  }
 });
 
 // ── GET /api/leaderboards/ranked/live-ranks — ranks for live participants ──

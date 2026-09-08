@@ -59,6 +59,28 @@ export type LiveGame = {
   observers: { encryptionKey: string };
 };
 
+// Real result of a just-ended live game, from the /live-game/result endpoint
+// (match-v5, addressed by the spectator gameId). Only the fields the panel
+// renders — the full matchup lands in Match History after the next sync.
+export type FinishedGameParticipant = {
+  puuid: string;
+  gameName: string;
+  tagLine: string;
+  championName: string;
+  teamId: number;
+  role: string;
+  win: boolean;
+  kills: number;
+  deaths: number;
+  assists: number;
+};
+
+export type FinishedGameResult = {
+  matchId: string;
+  durationSec: number;
+  participants: FinishedGameParticipant[];
+};
+
 // match-v5 queueId → league-v4 queueType, mirroring game-lol's
 // LOL_RANKED_QUEUE_MATCH_IDS — the badge shown per participant picks the
 // standing for the queue the live game belongs to.
@@ -499,6 +521,193 @@ export function LiveGamePanel({
         <p className="mt-2 text-[10px] text-fg-ghost">
           Ranks are live (league-v4); KDA/CS/gold shown are from each tracked player's last ranked game — Riot's public
           API does not expose in-game stats.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+// Row for a finished game: real KDA from match-v5 once the result lands,
+// plain lobby info while Riot is still publishing it.
+type FinishedRow = {
+  puuid: string;
+  championId: number;
+  championName: string;
+  gameName: string;
+  tagLine: string;
+  role: string;
+  resultStats: { win: boolean; kills: number; deaths: number; assists: number } | null;
+};
+
+function FinishedParticipantRow({
+  p,
+  knownRank,
+  version,
+  data,
+}: {
+  p: FinishedRow;
+  knownRank: RankedStanding | undefined;
+  version: string;
+  data: DdragonData | null;
+}) {
+  const championName = p.championName || data?.championNames[String(p.championId)] || "";
+  const [champBroken, setChampBroken] = useState(false);
+
+  return (
+    <div className="flex items-center gap-2.5 min-w-0">
+      <ChampionSquare
+        championId={p.championId}
+        name={championName}
+        version={version}
+        broken={champBroken}
+        onError={() => setChampBroken(true)}
+        size={34}
+      />
+
+      <div className="flex-1 min-w-0">
+        <p className="text-[12px] truncate text-foreground">
+          {p.gameName || "Unknown"}
+          {p.tagLine && <span className="text-[rgba(210,213,216,0.3)]">#{p.tagLine}</span>}
+        </p>
+        <div className="flex items-center gap-1.5 min-w-0">
+          <RoleLabel role={p.role} />
+          {championName && <span className="text-[10px] truncate text-fg-subtle">{championName}</span>}
+          <RankChip standing={knownRank} />
+        </div>
+      </div>
+
+      <div className="shrink-0 font-mono text-[10px]">
+        {p.resultStats ? (
+          <div className="flex items-center gap-2">
+            <span style={{ color: p.resultStats.win ? "#86efac" : "#fca5a5" }}>
+              {p.resultStats.kills}
+              <span className="text-fg-glyph">/</span>
+              <span className="text-primary">{p.resultStats.deaths}</span>
+              <span className="text-fg-glyph">/</span>
+              {p.resultStats.assists}
+            </span>
+            <span className="uppercase tracking-wider" style={{ color: p.resultStats.win ? "#86efac" : "#fca5a5" }}>
+              {p.resultStats.win ? "win" : "loss"}
+            </span>
+          </div>
+        ) : (
+          <span className="text-fg-ghost">···</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// Shown when the live game just ended: the panel stays up with the final
+// lobby and swaps in the real match-v5 result (win/KDA per participant) as
+// soon as Riot publishes it — instead of vanishing and leaving the game's
+// outcome only in Match History after the next account sync.
+export function FinishedGamePanel({
+  liveGame,
+  result,
+  queueLabel,
+  resultUnavailable,
+  ddragonVersion,
+}: {
+  liveGame: LiveGame;
+  result: FinishedGameResult | null;
+  queueLabel?: string | null;
+  resultUnavailable?: boolean;
+  ddragonVersion?: string | null;
+}) {
+  const ownVersion = useDdragonVersion();
+  const version = ddragonVersion ?? ownVersion ?? "";
+  const data = useDdragonData(version || null);
+
+  const queueType = QUEUE_ID_TO_TYPE[liveGame.gameQueueConfigId];
+  const label = queueLabel ?? QUEUE_LABELS[liveGame.gameQueueConfigId] ?? `Queue ${liveGame.gameQueueConfigId}`;
+
+  const participantPuuids = liveGame.participants.map((p) => p.puuid).filter(Boolean);
+  const liveRanks = useLiveRanks("lol", liveGame.platformId, participantPuuids);
+  const rankFor = (puuid: string): RankedStanding | undefined => {
+    const list = liveRanks?.[puuid];
+    if (!list || list.length === 0) return undefined;
+    return list.find((s) => s.queueType === queueType) ?? list[0];
+  };
+
+  const winnerTeamId = result?.participants.find((p) => p.win)?.teamId ?? null;
+
+  const rowsFor = (teamId: number): FinishedRow[] =>
+    liveGame.participants
+      .filter((p) => p.teamId === teamId)
+      .map((p) => {
+        // Bots can lack a puuid, so a puuid match is the identity check and
+        // unmatched participants simply stay in "waiting" mode.
+        const rp = result?.participants.find((x) => x.puuid === p.puuid);
+        return {
+          puuid: p.puuid,
+          championId: p.championId,
+          championName: rp?.championName || p.championName,
+          gameName: rp?.gameName || p.gameName || p.summonerName,
+          tagLine: rp?.tagLine || p.tagLine,
+          role: rp?.role || p.role,
+          resultStats: rp ? { win: rp.win, kills: rp.kills, deaths: rp.deaths, assists: rp.assists } : null,
+        };
+      });
+
+  const teamColumns = (teamId: 100 | 200, accent: string, teamLabel: string) => {
+    const won = winnerTeamId === teamId;
+    const lost = result !== null && winnerTeamId !== null && !won;
+    return (
+      <div className="flex-1 min-w-0 space-y-2">
+        <div className="flex items-center justify-between px-0.5">
+          <span
+            className="text-[10px] font-mono uppercase tracking-wider"
+            style={{ color: won ? "#86efac" : lost ? "#fca5a5" : accent }}
+          >
+            {teamLabel}
+            {won ? " · won" : lost ? " · lost" : ""}
+          </span>
+        </div>
+        <div className="space-y-1.5">
+          {rowsFor(teamId).map((p) => (
+            <FinishedParticipantRow
+              key={p.puuid || `${teamId}-${p.gameName}`}
+              p={p}
+              knownRank={rankFor(p.puuid)}
+              version={version}
+              data={data}
+            />
+          ))}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="rounded-2xl border border-line bg-surface p-5 space-y-4">
+      {/* Header */}
+      <div className="flex items-center gap-3">
+        <div className="flex items-baseline gap-2 min-w-0">
+          <p className="eyebrow">{result ? "Final Result" : "Game Ended"}</p>
+          <p className="text-ui text-fg-subtle truncate">{label}</p>
+        </div>
+        <p className="ml-auto font-mono text-[13px] text-fg-label tabular-nums">
+          {result ? fmtDuration(result.durationSec) : "--:--"}
+        </p>
+      </div>
+
+      {/* Teams */}
+      <div className="flex flex-col md:flex-row gap-5">
+        {teamColumns(100, "#7ea6f2", "Blue")}
+        <div className="hidden md:flex items-center justify-center px-2">
+          <span className="text-[10px] font-mono uppercase tracking-wider text-fg-ghost">vs</span>
+        </div>
+        {teamColumns(200, "#f27e7e", "Red")}
+      </div>
+
+      <div className="border-t border-line pt-3">
+        <p className="text-[10px] text-fg-ghost">
+          {result
+            ? "Real result from match-v5 — the full replay (items, runes, timeline) lands in this player's Match History after the next account sync."
+            : resultUnavailable
+              ? "Riot hasn't published this game yet — it will appear in Match History after the next account sync."
+              : "Riot publishes match data a couple of minutes after the game ends — the real result appears here automatically."}
         </p>
       </div>
     </div>

@@ -247,6 +247,14 @@ once even if the partner hasn't synced. Each entry: `puuid`, `account`
 `wins`, `losses`, `lastPlayedAt`; only duos with ≥ 1 shared game, ordered by
 games then winrate. Cached ~5 min per player. `404` unknown game/player.
 
+**`GET /api/leaderboards/ranked/players/:puuid/live-game/result`** → `{ match: matchup | null }`
+· public · Real result of the live game the panel just watched end. Query: `spectatorGameId?`
+(required — the numeric spectator gameId the client kept from the last live poll), `gameId?`
+(default `lol`). Resolves to the match-v5 id (`EUW1_<gameId>`) via the account's platform;
+match-v5 publishes a finished game a couple of minutes late, so until then the route answers
+`200 {"match": null}` and the client retries — successes are cached 30 min, misses 60s. The
+matchup carries all 10 participants (`win`, K/D/A), same shape as the Matchup tab.
+
 ## Admin API (server, `/api/admin/*`)
 
 Guarded by the Discord allowlist `ADMIN_DISCORD_IDS` (see `packages/server/src/lib/admin.ts` —
