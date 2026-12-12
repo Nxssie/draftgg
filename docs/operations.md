@@ -94,12 +94,36 @@ There is no automated rollback. A destructive migration needs a manual plan.
 
 Every service follows the same four-step pattern (flat `*.nxssie.dev` subdomains only — the
 Cloudflare universal certificate doesn't cover a second label like `foo.draft.nxssie.dev`).
-`CLOUDFLARE_API_TOKEN_NXSSIE_DEV` is in the same secrets file.
+Cloudflare is managed with the [`cf` CLI](https://developers.cloudflare.com/cf/) — no API token in
+the secrets file. Sign in once with `cf auth login` (browser approval; check with `cf auth whoami`).
+The login sees two accounts, so pin the one that owns `nxssie.dev` ("Nxssie"):
 
-1. **Tunnel ingress** — add a hostname rule pointing at the Coolify host, inserted *before* the
-   catch-all `http_status:404` entry. Fetch the current config, insert, `PUT` it back:
-   `/accounts/{account}/cfd_tunnel/{tunnel}/configurations`, service `http://192.168.1.152`.
-2. **DNS** — a proxied `CNAME` to `<tunnel-id>.cfargotunnel.com`.
+```bash
+cf zones list --name nxssie.dev | jq -r '.[0].account.id'       # account id
+export CLOUDFLARE_ACCOUNT_ID=<account-id>
+cf tunnels list | jq -r '.[] | "\(.id) \(.name)"'               # the tunnel is proxmox-home
+TUNNEL=<tunnel-id>
+HOST=foo.nxssie.dev
+```
+
+1. **Tunnel ingress** — add a hostname rule pointing at the Coolify host (`http://192.168.1.152`),
+   inserted *before* the catch-all `http_status:404` entry. Fetch the current config, insert, put
+   it back (`update` replaces the whole config):
+
+   ```bash
+   cf tunnels config get "$TUNNEL" \
+     | jq --arg h "$HOST" '{config: (.config | .ingress |= (.[:-1]
+         + [{hostname: $h, service: "http://192.168.1.152"}] + .[-1:]))}' > tunnel.json
+   cf tunnels config update "$TUNNEL" --body "$(cat tunnel.json)"
+   ```
+
+2. **DNS** — a proxied `CNAME` to `<tunnel-id>.cfargotunnel.com`:
+
+   ```bash
+   cf dns records create --zone nxssie.dev --body "{\"type\":\"CNAME\",\"name\":\"${HOST%%.*}\",
+     \"content\":\"$TUNNEL.cfargotunnel.com\",\"proxied\":true}"
+   ```
+
 3. **Coolify** — set the service's domain (`http://…`) and redeploy.
 4. **Verify** — `curl -I https://<host>/`.
 
@@ -107,8 +131,7 @@ To protect a path instead of a whole host, create a Cloudflare Access app scoped
 how the queue UI is secured:
 
 ```bash
-curl -s -X POST -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" \
-  "https://api.cloudflare.com/client/v4/accounts/<account>/access/apps" -d '{
+cf zero-trust access applications create --body '{
     "name": "draftgg-queues",
     "type": "self_hosted",
     "domain": "draft.nxssie.dev/admin/queues",
